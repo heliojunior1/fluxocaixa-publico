@@ -1,0 +1,947 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+    :root {
+        --primary-blue: #3B82F6;
+    }
+
+    .dfc-table th,
+    .dfc-table td {
+        border-bottom: 1px solid #e5e7eb;
+        border-right: 1px solid #e5e7eb;
+        padding: 0.5rem;
+    }
+
+    /* Evita quebra de linha na célula de nome dos qualificados */
+    .dfc-table td.node-level-0,
+    .dfc-table td.node-level-1,
+    .dfc-table td.node-level-2,
+    .dfc-table td.node-level-3 {
+        white-space: nowrap;
+    }
+
+    .dfc-table th:last-child,
+    .dfc-table td:last-child {
+        border-right: none;
+    }
+
+    .dfc-table tbody tr:nth-child(even) {
+        background-color: #f9fafb;
+    }
+
+    .dfc-table tbody tr:hover {
+        background-color: #f3f4f6;
+    }
+
+    .dfc-table tfoot td {
+        background-color: #f1f5f9;
+        font-weight: 600;
+    }
+
+    /* CH-34b: cabeçalho, primeira coluna e TOTAIS fixos na rolagem */
+    .dfc-rolagem { max-height: 75vh; overflow: auto; }
+    .dfc-table thead th { position: sticky; top: 0; z-index: 2; background-color: #f3f4f6; }
+    /* a 1ª coluna tem largura limitada: fixa, não pode ocupar a grade */
+    .dfc-table .dfc-col-nome, .dfc-table td:first-child { min-width: 260px; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+    .dfc-table tbody tr { background-color: #ffffff; }
+    .dfc-table tbody tr.bg-gray-50 { background-color: #f9fafb; }
+    .dfc-table td:first-child { position: sticky; left: 0; z-index: 1; background-color: inherit; }
+    .dfc-table tfoot td:first-child { background-color: #f1f5f9; }
+    .dfc-table thead th:first-child { left: 0; z-index: 3; }
+    .dfc-table .dfc-totais { position: sticky; right: 0; z-index: 1; background-color: #f8fafc; }
+    .dfc-table thead th.dfc-totais { z-index: 3; background-color: #e5e7eb; }
+    /* destaques por sobreposição: não apagam o fundo de aviso da célula */
+    .dfc-table .dfc-fds { box-shadow: inset 0 0 0 9999px rgba(100, 116, 139, 0.08); }
+    .dfc-table .dfc-hoje { box-shadow: inset 2px 0 0 #3b82f6, inset -2px 0 0 #3b82f6, inset 0 0 0 9999px rgba(59, 130, 246, 0.08); }
+    /* tela estreita: as colunas fixas tomariam a grade inteira */
+    @media (max-width: 1024px) {
+        .dfc-table td:first-child, .dfc-table thead th:first-child, .dfc-table .dfc-totais { position: static; }
+    }
+
+    .dfc-table .collapsible>td:first-child {
+        cursor: pointer;
+    }
+
+    .dfc-table .icon-toggle {
+        transition: transform 0.2s ease-in-out;
+    }
+
+    .dfc-table .icon-toggle.expanded {
+        transform: rotate(90deg);
+    }
+
+    .dfc-table .clickable-value {
+        cursor: pointer;
+        text-decoration: underline;
+        font-weight: 500;
+    }
+
+    .dfc-table .clickable-value:hover {
+        color: var(--primary-blue);
+    }
+
+    .node-level-0 {
+        border-left: 4px solid #3B82F6;
+    }
+
+    .node-level-1 {
+        border-left: 4px solid #10B981;
+    }
+
+    .node-level-2 {
+        border-left: 4px solid #F59E0B;
+    }
+
+    .node-level-3 {
+        border-left: 4px solid #EF4444;
+    }
+
+    .number-badge {
+        background-color: #f3f4f6;
+        border-radius: 9999px;
+        padding: 0 0.5rem;
+        font-size: 0.75rem;
+        margin-right: 0.5rem;
+    }
+</style>
+<div class="flex items-center mb-6">
+    <a href="{{ url_for('relatorios') }}" class="text-gray-500 hover:text-gray-700">
+        <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+    </a>
+    <h2 class="text-2xl font-bold text-gray-800 ml-4">Análise de Fluxo (DFC)</h2>
+</div>
+<div class="bg-white p-6 rounded-lg shadow-md border">
+    <form method="POST" id="dfc-form">
+        <div class="bg-gray-50 p-4 rounded-lg border mb-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+                <div>
+                    <label class="text-sm font-medium" for="periodo">Período</label>
+                    <select name="periodo" id="dfc-periodo-filter"
+                        class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm">
+                        <option value="mes" {% if periodo=='mes' %}selected{% endif %}>Mês</option>
+                        <option value="ano" {% if periodo=='ano' %}selected{% endif %}>Ano</option>
+                    </select>
+                </div>
+                <div id="dfc-date-filter-container"></div>
+                <div id="estrategia-wrapper">
+                    <label for="estrategia" class="text-sm font-medium">Estratégia</label>
+                    <select name="estrategia" id="estrategia"
+                        class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm">
+                        <option value="realizado" {% if estrategia_selecionada=='realizado' %}selected{% endif %}>
+                            Realizado</option>
+                        <option value="projetado" {% if estrategia_selecionada=='projetado' %}selected{% endif %}>
+                            Projetado</option>
+                    </select>
+                </div>
+                <div id="cenario-container" class="{% if estrategia_selecionada != 'projetado' %}hidden{% endif %}">
+                    <label for="cenario_id" class="text-sm font-medium">Cenário</label>
+                    <select name="cenario_id" id="cenario_id"
+                        class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm">
+                        <option value="">Selecione um cenário</option>
+                        {% for c in cenarios_disponiveis %}
+                        <option value="{{ c.seq_simulador_cenario }}" data-ano="{{ c.ano_base }}" {% if
+                            c.seq_simulador_cenario==cenario_selecionado_id %}selected{% endif %}>{{ c.nom_cenario }} ({{ c.ano_base }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div id="meses-container"
+                    class="relative {% if estrategia_selecionada != 'projetado' %}hidden{% endif %}">
+                    <label for="meses-dropdown" class="block text-sm font-medium text-gray-700 mb-1">Meses para
+                        Análise</label>
+                    <div class="relative">
+                        <button type="button" id="meses-dropdown-btn"
+                            class="w-full p-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 bg-white text-left flex items-center justify-between">
+                            <span id="meses-selected-text">Todos os Meses</span>
+                            <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                        </button>
+                        <div id="meses-dropdown-menu"
+                            class="absolute z-50 mt-1 w-full bg-white border border-gray-300 rounded-md shadow-lg hidden max-h-60 overflow-y-auto">
+                            <div class="p-2">
+                                <label class="flex items-center space-x-2 cursor-pointer hover:bg-gray-50 p-2 rounded">
+                                    <input type="checkbox" id="todos-meses"
+                                        class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                    <span class="text-sm font-semibold text-blue-600">Todos os Meses</span>
+                                </label>
+                                <hr class="my-2 border-gray-200">
+                                {% for mes_num, mes_nome in meses_nomes.items() %}
+                                <label class="flex items-center space-x-2 cursor-pointer hover:bg-gray-50 p-2 rounded">
+                                    <input type="checkbox" name="meses" value="{{ mes_num }}" {% if mes_num|string in
+                                        meses_selecionados %}checked{% endif %}
+                                        class="mes-checkbox rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                    <span class="text-sm text-gray-700">{{ mes_nome }}</span>
+                                </label>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div title="Filtra só o saldo inicial bancário; receitas e despesas continuam com todos os lançamentos">
+                    <label for="grupo_saldo" class="text-sm font-medium">Saldo inicial de</label>
+                    <select name="grupo_saldo" id="grupo_saldo" data-testid="filtro-grupo-saldo" autocomplete="off"
+                        class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm">
+                        {% for g in filtro_saldo.grupos %}
+                        <option value="{{ g.sigla }}" {% if g.sigla == grupo_saldo %}selected{% endif %}>{{ g.descricao }}</option>
+                        {% endfor %}
+                        <option value="todas-as-contas" {% if grupo_saldo == 'todas-as-contas' %}selected{% endif %}>Todas as contas</option>
+                    </select>
+                </div>
+                <div class="relative">
+                    <span class="block text-sm font-medium text-gray-700 mb-1">Contas (saldo)</span>
+                    <details id="contas-saldo" data-testid="filtro-contas-saldo" class="relative">
+                        <summary id="contas-saldo-resumo"
+                            class="w-full p-2 border border-gray-300 rounded-md bg-white text-sm cursor-pointer list-none"></summary>
+                        <div id="contas-saldo-lista"
+                            class="absolute z-50 mt-1 w-80 bg-white border border-gray-300 rounded-md shadow-lg max-h-60 overflow-y-auto p-2"></div>
+                    </details>
+                    <p id="contas-saldo-vazio" data-testid="aviso-grupo-vazio" class="hidden text-xs text-amber-700 mt-1">Nenhuma conta no grupo escolhido.</p>
+                </div>
+                {% if exportar_url %}
+                <div class="flex items-end">
+                    <a href="{{ exportar_url }}" data-testid="dfc-exportar-xlsx"
+                        title="Baixa a planilha da última consulta"
+                        class="w-full px-4 py-2 bg-white border border-blue-600 text-blue-700 rounded-md hover:bg-blue-50 flex items-center justify-center space-x-1">
+                        <i data-lucide="download" class="h-4 w-4"></i><span>Exportar XLSX</span></a>
+                </div>
+                {% endif %}
+                <div class="flex items-end">
+                    <button type="submit"
+                        class="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:ring-4 focus:ring-blue-300 flex items-center justify-center space-x-1">
+                        <i data-lucide="filter" class="w-4 h-4"></i>
+                        <span>Filtrar</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </form>
+    {% if erro %}
+    <p data-testid="erro-filtro" class="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{{ erro }}</p>
+    {% endif %}
+    <p id="aviso-contas-saldo" data-testid="aviso-contas-saldo" class="hidden mb-4 text-sm text-red-700">Selecione ao menos uma conta para o saldo.</p>
+    {% if avisos %}
+    <div data-testid="dfc-avisos" role="status"
+        class="mb-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+        {% for aviso in avisos %}<div data-testid="dfc-aviso">{{ aviso }}</div>{% endfor %}
+    </div>
+    {% endif %}
+    {% if projecao_liquidez %}
+    {% set liq = projecao_liquidez %}
+    <section data-testid="dfc-trajetoria" class="mb-4">
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-3 mb-3">
+            <div class="bg-white rounded-lg shadow p-3" data-testid="dfc-card-posicao-real">
+                <p class="text-xs text-gray-500">Posição real</p>
+                <p class="text-lg font-semibold font-mono">{{ liq.posicao_real_valor | reais if liq.posicao_real_valor is not none else '—' }}</p>
+                <p class="text-xs text-gray-500">em {{ liq.posicao_real_data[8:10] }}/{{ liq.posicao_real_data[5:7] }}/{{ liq.posicao_real_data[0:4] }}</p>
+                {% if liq.posicao_real_tipo == 'POSICAO_INCOMPLETA' %}
+                <p class="text-xs text-amber-700" data-testid="dfc-card-posicao-incompleta">Posição incompleta: há conta sem extrato</p>
+                {% elif liq.posicao_real_tipo == 'SEM_POSICAO' or liq.posicao_real_valor is none %}
+                <p class="text-xs text-amber-700" data-testid="dfc-card-sem-posicao">Sem posição bancária: nenhuma conta do filtro tem extrato até esta data</p>
+                {% endif %}
+            </div>
+            <div class="bg-white rounded-lg shadow p-3" data-testid="dfc-card-menor-saldo">
+                <p class="text-xs text-gray-500">Menor saldo projetado</p>
+                <p class="text-lg font-semibold font-mono {% if liq.menor_saldo_projetado is not none and liq.menor_saldo_projetado < 0 %}text-red-700{% endif %}">{{ liq.menor_saldo_projetado | reais if liq.menor_saldo_projetado is not none else '—' }}</p>
+                {% if liq.mes_menor_saldo %}<p class="text-xs text-gray-500">em {{ liq.mes_menor_saldo }}</p>{% endif %}
+            </div>
+            <div class="bg-white rounded-lg shadow p-3" data-testid="dfc-card-colchao">
+                <p class="text-xs text-gray-500">Colchão mínimo de liquidez</p>
+                {% if liq.colchao_minimo is not none %}
+                <p class="text-lg font-semibold font-mono">{{ liq.colchao_minimo | reais }}</p>
+                <p class="text-xs text-gray-500">posição de {{ liq.colchao_data_referencia[8:10] }}/{{ liq.colchao_data_referencia[5:7] }}/{{ liq.colchao_data_referencia[0:4] }}</p>
+                {% else %}
+                <p class="text-lg font-semibold">Não informado</p>
+                {% endif %}
+                {% if tem_permissao(request, 'simulacao_desembolso.executar') %}
+                <a href="/simulacao-desembolso#colchao-liquidez" data-testid="dfc-atalho-colchao" class="text-xs text-blue-700 hover:underline">{{ 'Informar em Desembolso › Simulação' if liq.colchao_minimo is none and tem_permissao(request, 'param_desembolso.manter') else 'Ver em Desembolso › Simulação' }}</a>
+                {% endif %}
+            </div>
+            <div class="bg-white rounded-lg shadow p-3" data-testid="dfc-card-folga">
+                {% set deficit = liq.folga_sobre_colchao is not none and liq.folga_sobre_colchao < 0 %}
+                <p class="text-xs text-gray-500">{{ 'Déficit no pior mês' if deficit else 'Folga no pior mês' }}</p>
+                <p class="text-lg font-semibold font-mono {% if deficit %}text-red-700{% endif %}">{{ liq.folga_sobre_colchao | reais if liq.folga_sobre_colchao is not none else '—' }}</p>
+                <p class="text-xs text-gray-500">menor saldo menos o colchão</p>
+            </div>
+            <div class="bg-white rounded-lg shadow p-3" data-testid="dfc-card-fim-ano">
+                <p class="text-xs text-gray-500">Saldo projetado em 31/12</p>
+                <p class="text-lg font-semibold font-mono {% if liq.saldo_final_ano is not none and liq.saldo_final_ano < 0 %}text-red-700{% endif %}">{{ liq.saldo_final_ano | reais if liq.saldo_final_ano is not none else '—' }}</p>
+            </div>
+        </div>
+        <div class="bg-white rounded-lg shadow p-3">
+            <p class="text-sm font-semibold text-gray-700 mb-2">Trajetória do saldo final calculado</p>
+            <div class="h-64"><canvas id="dfc-grafico-trajetoria" data-testid="dfc-grafico-trajetoria"></canvas></div>
+        </div>
+    </section>
+    {% endif %}
+    {% if projecao_origem and projecao_origem.ao_vivo %}
+    <p data-testid="aviso-projecao-ao-vivo"
+        class="mb-4 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+        <i data-lucide="alert-triangle" class="inline h-4 w-4 mr-1"></i>
+        Projeção calculada ao vivo a partir do cenário "{{ projecao_origem.nom_cenario }}" —
+        não oficializada e potencialmente lenta. Publique uma versão da projeção no simulador
+        para usá-la neste relatório.
+    </p>
+    {% elif projecao_origem %}
+    <p data-testid="origem-projecao" class="mb-4 text-xs text-slate-500">
+        <i data-lucide="activity" class="inline h-3 w-3 text-blue-600 mr-1"></i>
+        Células projetadas com a versão publicada "{{ projecao_origem.nom_versao }}"
+        do cenário "{{ projecao_origem.nom_cenario }}".
+    </p>
+    {% endif %}
+    <div class="dfc-rolagem" data-testid="dfc-rolagem">
+        <table class="w-full text-left min-w-[1200px] text-sm dfc-table">
+            <thead id="dfc-table-head" class="bg-gray-100 text-gray-600"></thead>
+            <tbody id="dfc-table-body"></tbody>
+            <tfoot class="bg-gray-100 font-bold">
+                <tr id="dfc-table-footer"></tr>
+                <tr id="dfc-table-footer-extrato" data-testid="linha-saldo-final-bancario"></tr>
+            </tfoot>
+        </table>
+    </div>
+</div>
+<div id="modal-eventos" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50 p-4"></div>
+<div id="modal-sem-posicao" data-testid="modal-sem-posicao"
+    class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50 p-4"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+    const dfcData = {{ dre_data | tojson | safe }};
+    const headers = {{ headers | tojson | safe }};
+    const totals = {{ totals | tojson | safe }};
+    const saldosBancoAnterior = {{ saldos_banco_anterior | tojson | safe }};
+    const saldosBancoFinal = {{ saldos_banco_final | tojson | safe }};
+    const resultadoDia = {{ resultado_dia | tojson | safe }};
+    const saldoInicialTipos = {{ saldo_inicial_tipos | tojson | safe }};
+    const saldoInicialSemPosicao = {{ saldo_inicial_contas_sem_posicao | tojson | safe }};
+    const saldoInicialVesperas = {{ saldo_inicial_vesperas | tojson | safe }};
+    const saldoInicialReferencias = {{ saldo_inicial_referencias | tojson | safe }};
+    const temColunaProjetada = {{ tem_coluna_projetada | tojson | safe }};
+    // relatorios R28: bloco de liquidez (null fora do anual projetado)
+    const projecaoLiquidez = {{ projecao_liquidez | tojson | safe }};
+
+    function reaisExato(v) {
+        return 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    // destaque da célula do saldo final calculado: negativo vence abaixo do colchão
+    function destaqueLiquidez(i, saldo) {
+        if (!projecaoLiquidez) return { classe: '', titulo: '' };
+        const negativo = projecaoLiquidez.colunas_negativas.includes(i);
+        const abaixo = projecaoLiquidez.colunas_abaixo_colchao.includes(i);
+        const partes = [];
+        if (negativo) partes.push('Saldo projetado negativo.');
+        if (abaixo) partes.push(`Abaixo do colchão mínimo de liquidez (${reaisExato(projecaoLiquidez.colchao_minimo)}): faltam ${reaisExato(projecaoLiquidez.colchao_minimo - saldo)}.`);
+        const classe = negativo ? 'saldo-negativo bg-red-50 text-red-700 font-bold underline decoration-red-600'
+            : (abaixo ? 'abaixo-colchao bg-amber-50 text-amber-800 underline decoration-amber-500' : '');
+        return { classe, titulo: partes.join(' ') };
+    }
+
+    function desenharTrajetoria() {
+        const canvas = document.getElementById('dfc-grafico-trajetoria');
+        if (!canvas || !projecaoLiquidez || typeof Chart === 'undefined') return;
+        const finais = saldosBancoFinal.slice(0, 12);
+        const projetadas = projecaoLiquidez.colunas_projetadas;
+        const primeira = projetadas.length ? Math.min(...projetadas) : 12;
+        // o realizado vai até o último mês fechado; o projetado começa nele para a linha não quebrar
+        const realizado = finais.map((v, i) => (i < primeira ? v : null));
+        const projetado = finais.map((v, i) => (i >= Math.max(primeira - 1, 0) ? v : null));
+        const datasets = [];
+        if (primeira > 0) datasets.push({ label: 'Realizado', data: realizado, borderColor: '#035ea0', spanGaps: false });
+        datasets.push({ label: 'Projetado', data: projetado, borderColor: '#e0a800', borderDash: [6, 4], spanGaps: false });
+        if (projecaoLiquidez.colchao_minimo !== null) {
+            datasets.push({ label: 'Colchão mínimo', data: finais.map(() => projecaoLiquidez.colchao_minimo),
+                            borderColor: '#b45309', borderDash: [2, 2], pointRadius: 0 });
+        }
+        datasets.push({ label: 'Zero', data: finais.map(() => 0), borderColor: '#9ca3af', borderDash: [2, 2], pointRadius: 0 });
+        new Chart(canvas, {
+            type: 'line',
+            data: { labels: headers.slice(1, 13), datasets },
+            options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true } } },
+        });
+    }
+    document.addEventListener('DOMContentLoaded', desenharTrajetoria);
+    const saldoFinalBancario = {{ saldo_final_bancario | tojson | safe }};
+    // relatorios R26: contas oferecidas por grupo (e "todas-as-contas")
+    const contasPorGrupo = {{ filtro_saldo.contas_por_grupo | tojson | safe }};
+    const contasSaldoMarcadas = {{ contas_saldo_marcadas | tojson | safe }};
+
+    function montarContasSaldo(grupo, marcadas) {
+        const lista = document.getElementById('contas-saldo-lista');
+        const contas = contasPorGrupo[grupo] || [];
+        lista.replaceChildren();
+        contas.forEach(c => {
+            const rotulo = document.createElement('label');
+            rotulo.className = 'flex items-center gap-2 p-1 text-sm';
+            const caixa = document.createElement('input');
+            caixa.type = 'checkbox';
+            caixa.name = 'contas_saldo';
+            caixa.value = c.seq;
+            caixa.className = 'conta-saldo';
+            caixa.checked = !marcadas.length || marcadas.includes(c.seq);
+            caixa.addEventListener('change', resumirContasSaldo);
+            const texto = document.createElement('span');
+            texto.textContent = c.rotulo;  // texto livre do cadastro: nunca innerHTML
+            rotulo.append(caixa, texto);
+            lista.appendChild(rotulo);
+        });
+        document.getElementById('contas-saldo-vazio').classList.toggle('hidden', contas.length > 0);
+        resumirContasSaldo();
+    }
+
+    function resumirContasSaldo() {
+        document.getElementById('aviso-contas-saldo').classList.add('hidden');
+        const caixas = [...document.querySelectorAll('.conta-saldo')];
+        const marcadas = caixas.filter(c => c.checked).length;
+        document.getElementById('contas-saldo-resumo').textContent = !caixas.length ? 'Nenhuma conta'
+            : (marcadas === caixas.length ? 'Todas as contas do grupo' : `${marcadas} de ${caixas.length} contas`);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const grupo = document.getElementById('grupo_saldo');
+        if (!grupo) return;
+        montarContasSaldo(grupo.value, contasSaldoMarcadas);
+        // Voltar do navegador restaura o seletor: remonta a lista pelo valor atual
+        window.addEventListener('pageshow', ev => { if (ev.persisted) montarContasSaldo(grupo.value, []); });
+        // trocar o grupo recarrega as contas e marca TODAS
+        grupo.addEventListener('change', () => montarContasSaldo(grupo.value, []));
+        document.getElementById('dfc-form').addEventListener('submit', ev => {
+            const caixas = [...document.querySelectorAll('.conta-saldo')];
+            const marcadas = caixas.filter(c => c.checked);
+            const aviso = document.getElementById('aviso-contas-saldo');
+            if (caixas.length && !marcadas.length) {
+                aviso.classList.remove('hidden');
+                ev.preventDefault();
+                return;
+            }
+            aviso.classList.add('hidden');
+            // todas marcadas = o grupo inteiro (inclui conta associada depois)
+            if (marcadas.length === caixas.length) caixas.forEach(c => { c.disabled = true; });
+        });
+    });
+    const saldoFinalBancarioTipos = {{ saldo_final_bancario_tipos | tojson | safe }};
+    const saldoFinalBancarioDatas = {{ saldo_final_bancario_datas | tojson | safe }};
+    const saldoFinalBancarioSemPosicao = {{ saldo_final_bancario_contas_sem_posicao | tojson | safe }};
+    const periodo = '{{ periodo }}';
+    const dataSelecionada = '{{ mes_ano }}';
+    const availableYears = {{ anos_disponiveis | tojson | safe }};
+    const mesesProjetados = {{ meses_projetados | tojson | safe }};
+
+    function formatCurrency(value, showZero = true) {
+        // ausência de posição (R22/R24) não é zero
+        if (value === null || value === undefined) return '<span class="text-gray-400">—</span>';
+        if (value === 0 && !showZero) return '';
+        const isNegative = value < 0;
+        const formatted = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.abs(value));
+        const finalValue = isNegative ? `-${formatted}` : formatted;
+        return isNegative ? `<span class="text-red-600">${finalValue}</span>` : finalValue;
+    }
+
+    function _ddmm(iso) { return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : ''; }
+    function _ddmmaaaa(iso) { return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : ''; }
+    function _diaSeguinte(iso) {
+        const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1);
+        return d.toISOString().slice(0, 10);
+    }
+
+    // relatorios R24: resumo por banco e situação (título da célula)
+    function resumoSemPosicao(lista, vespera, linha = 'inicial') {
+        const origem = linha === 'extrato' ? `de ${_ddmm(vespera)}` : `da véspera (${_ddmm(vespera)})`;
+        const grupos = {};
+        lista.forEach(c => {
+            const k = `${c.situacao}|${c.cod_banco}`;
+            (grupos[k] = grupos[k] || { ...c, qtd: 0, maisAntiga: c.data_ultima_posicao }).qtd++;
+            if (c.data_ultima_posicao < grupos[k].maisAntiga) grupos[k].maisAntiga = c.data_ultima_posicao;
+        });
+        return Object.values(grupos).map(g => g.situacao === 'DIA_NAO_UTIL'
+            ? `Sem posição em ${_ddmm(vespera)} (dia não útil): ${g.nome_banco} (${g.cod_banco}) — ${g.qtd} ${g.qtd === 1 ? 'conta incluída' : 'contas incluídas'} na soma com o saldo final calculado ${origem}`
+            : `Sem posição em ${_ddmm(vespera)}: ${g.nome_banco} (${g.cod_banco}) — ${g.qtd} ${g.qtd === 1 ? 'conta' : 'contas'} fora da soma (sem arquivo desde ${_ddmm(_diaSeguinte(g.maisAntiga))})`
+        ).join('\n');
+    }
+
+    function abrirSemPosicao(i, linha = 'inicial') {
+        const extrato = linha === 'extrato';
+        const lista = (extrato ? saldoFinalBancarioSemPosicao : saldoInicialSemPosicao)[i] || [];
+        const dataRef = extrato ? saldoFinalBancarioDatas[i] : saldoInicialVesperas[i];
+        const situacao = s => s === 'SEM_ARQUIVO' ? 'Fora da soma (sem arquivo)'
+            : 'Na soma com o saldo final calculado da véspera (dia não útil)';
+        const linhas = lista.map(c => `<tr class="border-b"><td class="p-2">${escHtml(c.nome_banco)} (${escHtml(c.cod_banco)})</td>`
+            + `<td class="p-2">${escHtml(c.num_agencia)}</td><td class="p-2">${escHtml(c.num_conta)}</td>`
+            + `<td class="p-2">${escHtml(c.dsc_conta || '')}</td><td class="p-2">${_ddmmaaaa(c.data_ultima_posicao)}</td>`
+            + `<td class="p-2" data-testid="sem-posicao-situacao">${situacao(c.situacao)}</td></tr>`).join('');
+        const modal = document.getElementById('modal-sem-posicao');
+        modal.innerHTML = `<div class="bg-white rounded-lg shadow-xl max-w-4xl w-full p-6">
+            <div class="flex justify-between items-center mb-4">
+              <h3 class="text-lg font-semibold" data-testid="modal-sem-posicao-titulo">Contas sem posição bancária em ${_ddmmaaaa(dataRef)}</h3>
+              <button type="button" class="text-gray-500" data-testid="modal-sem-posicao-fechar"
+                onclick="document.getElementById('modal-sem-posicao').classList.add('hidden')">✕</button>
+            </div>
+            <table class="min-w-full text-sm"><thead class="bg-gray-50"><tr>
+              <th class="p-2 text-left">Banco</th><th class="p-2 text-left">Agência</th><th class="p-2 text-left">Conta</th>
+              <th class="p-2 text-left">Descrição</th><th class="p-2 text-left">Última posição</th><th class="p-2 text-left">Situação</th>
+            </tr></thead><tbody>${linhas}</tbody></table></div>`;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        // fecha também com clique fora do quadro
+        modal.onclick = (ev) => { if (ev.target === modal) modal.classList.add('hidden'); };
+    }
+
+    function updateDfcDateFilter() {
+        const container = document.getElementById('dfc-date-filter-container');
+        if (!container) return;
+        if (document.getElementById('dfc-periodo-filter').value === 'mes') {
+            // CH-34b: setas trocam o mês no campo (não consultam; Filtrar consulta)
+            container.innerHTML = `<div><label for="dfc-mes-campo" class="text-sm font-medium">Mês</label>
+                <div class="mt-1 flex items-center gap-1">
+                    <button type="button" data-testid="dfc-mes-anterior" aria-label="Mês anterior" title="Mês anterior" class="shrink-0 px-2 py-1 border rounded">&lsaquo;</button>
+                    <input id="dfc-mes-campo" name="mes_ano" type="month" value="${dataSelecionada}" class="block min-w-0 flex-1 rounded-md border-gray-300 shadow-sm text-sm">
+                    <button type="button" data-testid="dfc-mes-proximo" aria-label="Próximo mês" title="Próximo mês" class="shrink-0 px-2 py-1 border rounded">&rsaquo;</button>
+                </div>
+                <span data-testid="dfc-mes-rotulo" aria-live="polite" class="text-xs text-gray-500"></span></div>`;
+            ligarSetasDoMes(container);
+        } else {
+            container.innerHTML = `<div><label class="text-sm font-medium">Ano</label><select name="mes_ano" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm text-sm">${availableYears.map(y => `<option value="${y}" ${y == dataSelecionada ? 'selected' : ''}>${y}</option>`).join('')}</select></div>`;
+        }
+    }
+
+    // CH-34b: "hoje" vem do servidor (relógio único), nunca do navegador
+    const hojeIso = {{ hoje_iso | tojson }};
+
+    function ehTotais(i) {
+        return headers[i + 1] === 'TOTAIS';
+    }
+
+    function marcarColunas() {
+        const fds = new Set();
+        let colunaHoje = null;
+        headers.forEach((h, idx) => {
+            if (idx === 0 || periodo !== 'mes' || !h.includes('/')) return;
+            const dia = h.split('/')[1].toUpperCase();
+            if (dia === 'SÁB' || dia === 'SAB' || dia === 'DOM') fds.add(idx);
+            if (hojeIso && hojeIso.slice(0, 7) === dataSelecionada && Number(h.split('/')[0]) === Number(hojeIso.slice(8, 10))) colunaHoje = idx;
+        });
+        const ultima = headers.length - 1;
+        document.querySelectorAll('.dfc-table tr').forEach(tr => {
+            [...tr.cells].forEach((cel, idx) => {
+                if (idx === 0) return;
+                cel.classList.toggle('dfc-fds', fds.has(idx));
+                cel.classList.toggle('dfc-hoje', idx === colunaHoje);
+                cel.classList.toggle('dfc-totais', idx === ultima && headers[ultima] === 'TOTAIS');
+                if (idx === colunaHoje && tr.parentElement.tagName === 'THEAD') {
+                    cel.title = 'Hoje';
+                    cel.setAttribute('aria-current', 'date');
+                }
+            });
+        });
+    }
+
+    const MESES_EXTENSO = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+                           'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+    function rotuloDoMes(valor) {
+        const [ano, mes] = (valor || '').split('-').map(Number);
+        return ano && mes >= 1 && mes <= 12 ? `${MESES_EXTENSO[mes - 1]} de ${ano}` : '';
+    }
+
+    function ligarSetasDoMes(container) {
+        const campo = container.querySelector('input[name="mes_ano"]');
+        const rotulo = container.querySelector('[data-testid="dfc-mes-rotulo"]');
+        const atualizar = () => { rotulo.textContent = rotuloDoMes(campo.value); };
+        const andar = passo => {
+            // campo vazio parte do mês corrente do SERVIDOR (relógio único)
+            const [ano, mes] = (campo.value || (hojeIso || '').slice(0, 7)).split('-').map(Number);
+            if (!ano || !mes) return;
+            const total = ano * 12 + (mes - 1) + passo;  // dezembro + 1 = janeiro do ano seguinte
+            const novoAno = Math.floor(total / 12);
+            if (novoAno < 2 || novoAno > 9998) return;  // a faixa que o servidor aceita
+            campo.value = `${String(novoAno).padStart(4, '0')}-${String(total % 12 + 1).padStart(2, '0')}`;
+            atualizar();
+        };
+        container.querySelector('[data-testid="dfc-mes-anterior"]').addEventListener('click', () => andar(-1));
+        container.querySelector('[data-testid="dfc-mes-proximo"]').addEventListener('click', () => andar(1));
+        campo.addEventListener('input', atualizar);
+        atualizar();
+    }
+
+    function updatePeriodFilters() {
+        // Estratégia vale para as duas visões (R11); o multi-select de meses
+        // só faz sentido na anual.
+        const anual = document.getElementById('dfc-periodo-filter').value === 'ano';
+        const estrategiaWrapper = document.getElementById('estrategia-wrapper');
+        const cenarioContainer = document.getElementById('cenario-container');
+        const mesesContainer = document.getElementById('meses-container');
+        if (!estrategiaWrapper) return;
+        const projetado = document.getElementById('estrategia').value === 'projetado';
+        estrategiaWrapper.classList.remove('hidden');
+        cenarioContainer.classList.toggle('hidden', !projetado);
+        mesesContainer.classList.toggle('hidden', !(anual && projetado));
+    }
+
+    function renderDFC() {
+        const tableHead = document.getElementById('dfc-table-head');
+        const tableBody = document.getElementById('dfc-table-body');
+        const tableFooter = document.getElementById('dfc-table-footer');
+        tableHead.innerHTML = `<tr>${headers.map((h, idx) => {
+            if (idx === 0) return `<th class="p-2 dfc-col-nome">${h}</th>`;
+            const proj = mesesProjetados.includes(idx);
+            const icon = proj ? '<i data-lucide="activity" class="inline h-3 w-3 text-blue-600 ml-1"></i>' : '';
+            // CH-34b: dia em duas linhas ("01" e "seg")
+            const partes = periodo === 'mes' && h.includes('/') ? h.split('/') : null;
+            const texto = partes
+                ? `<span class="block">${partes[0]}</span><span class="block text-xs font-normal">${partes[1].toLowerCase()}</span>`
+                : h;
+            return `<th class="p-2 text-right" data-testid="dfc-cab-${idx}">${texto}${icon}</th>`;
+        }).join('')}</tr>`;
+        let bodyHtml = '';
+        function renderRow(item, visible = true) {
+            const hasChildren = item.children && item.children.length > 0;
+            const rowClass = hasChildren ? 'collapsible font-semibold' : '';
+            const visibility = visible ? '' : 'style="display:none;"';
+            const indent = `padding-left: ${item.level * 20 + 10}px;`;
+
+            // Expand by default if level < 1 (Show up to x.x, hide x.x.x)
+            const isExpanded = item.level < 1;
+
+            bodyHtml += `<tr class="${rowClass}" data-id="${item.id}" ${item.parentId ? `data-parent="${item.parentId}"` : ''} ${visibility}>`;
+            bodyHtml += `<td class="p-2 node-level-${item.level}" style="${indent}">`;
+            if (hasChildren) {
+                const expandedClass = isExpanded ? 'expanded' : '';
+                bodyHtml += `<i data-lucide="chevron-right" class="icon-toggle ${expandedClass} inline-block h-4 w-4 mr-1"></i>`;
+            } else {
+                bodyHtml += '<span class="inline-block w-4 mr-1"></span>';
+            }
+            // R20: a linha de movimento próprio leva o MESMO número do pai (é
+            // dele que a parcela é), então precisa de marca visual para não se
+            // confundir com o qualificador de mesmo código.
+            const badgeProprio = item.proprio
+                ? '<span class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-200 text-slate-700">próprio</span>'
+                : '';
+            bodyHtml += `<span class="number-badge">${escHtml(item.number)}</span>${escHtml(item.name)}${badgeProprio}</td>`;
+            item.values.forEach((value, idx) => {
+                // TOTAIS não abre lançamentos (a coluna não é um dia nem um mês)
+                const cls = value !== 0 && headers[idx + 1] !== 'TOTAIS' ? 'clickable-value' : '';
+                const isProj = item.proj[idx];
+                const icon = isProj ? '<i data-lucide="activity" class="inline h-3 w-3 text-blue-600 ml-1"></i>' : '';
+                bodyHtml += `<td class="p-2 text-right font-mono ${cls}" data-col="${idx + 1}" data-qualifier-id="${item.id}" data-qualifier-name="${escHtml(item.name)}" data-proj="${isProj ? 1 : 0}" data-proprio="${item.proprio ? 1 : 0}">${formatCurrency(value, false)}${icon}</td>`;
+            });
+            bodyHtml += '</tr>';
+            if (hasChildren) {
+                // Pass visibility to children: they are visible only if parent is visible AND expanded
+                item.children.forEach(child => {
+                    child.parentId = item.id;
+                    renderRow(child, visible && isExpanded);
+                });
+            }
+        }
+        dfcData.forEach(item => renderRow(item));
+        // Add SALDO INICIAL row at the top
+        let saldoInicialHtml = '';
+        saldoInicialHtml += '<tr class="font-semibold">';
+        saldoInicialHtml += '<td class="p-2" title="Saldo bancário real consolidado do dia anterior (extrato) das contas; em dia sem posição, o saldo final calculado da véspera de cada conta. Receitas e despesas não são filtradas."><i data-lucide="wallet" class="inline-block h-4 w-4 mr-2"></i>Saldo inicial bancário (D-1)</td>';
+        saldosBancoAnterior.forEach((saldo, i) => {
+            const lista = saldoInicialSemPosicao[i] || [];
+            const tipo = saldoInicialTipos[i];
+            const classe = tipo === 'POSICAO_INCOMPLETA' ? 'bg-amber-50 text-amber-800 cursor-pointer underline decoration-dotted'
+                : (tipo === 'CALCULADO_DIA_NAO_UTIL' ? 'text-slate-500 cursor-pointer' : '');
+            let titulo = lista.length ? resumoSemPosicao(lista, saldoInicialVesperas[i]) : '';
+            if (tipo === 'PROJETADO_ENCADEADO') {
+                // relatorios R27: com referência, a coluna partiu da última posição real
+                titulo = (saldoInicialReferencias[i]
+                    ? `Saldo inicial projetado: posição bancária de ${_ddmmaaaa(saldoInicialReferencias[i])}, a última disponível (não há posição real para o início do período).`
+                    : `Saldo inicial projetado: saldo final calculado do ${periodo === 'mes' ? 'dia' : 'mês'} anterior.`)
+                    + (periodo === 'mes' ? ' Ainda não há projeção dia a dia: a previsão do mês está na coluna TOTAIS.' : '');
+            }
+            if (temColunaProjetada && i === saldosBancoAnterior.length - 1 && headers[headers.length - 1] === 'TOTAIS') {
+                titulo = 'Saldo inicial do primeiro período exibido';
+            }
+            saldoInicialHtml += `<td class="p-2 text-right font-mono ${classe}${tipo === 'PROJETADO_ENCADEADO' ? ' italic text-slate-500' : ''}" data-testid="saldo-inicial-${i}" data-tipo="${escHtml(tipo || '')}"`
+                + (titulo ? ` title="${escHtml(titulo)}"` : '')
+                + (lista.length ? ` data-chamar="abrirSemPosicao" data-args="${escHtml(JSON.stringify([i]))}"` : '')
+                // TOTAIS sem valor (estoque não se soma) fica em branco; "—" é "sem posição"
+                + `>${ehTotais(i) && saldo === null ? '' : formatCurrency(saldo)}</td>`;
+        });
+        saldoInicialHtml += '</tr>';
+
+        tableBody.innerHTML = saldoInicialHtml + bodyHtml;
+
+        // Add Saldo do dia row after main data (Penultimate)
+        let saldoDiaHtml = '';
+        saldoDiaHtml += '<tr class="bg-gray-50 font-bold">';
+        saldoDiaHtml += `<td class="p-2">${periodo === 'mes' ? 'Saldo do dia (Receita -Despesa)' : 'Saldo do mês (Receita -Despesa)'}</td>`;
+        totals.forEach(t => {
+            saldoDiaHtml += `<td class="p-2 text-right font-mono">${formatCurrency(t)}</td>`;
+        });
+        saldoDiaHtml += '</tr>';
+        tableBody.innerHTML += saldoDiaHtml;
+
+        // Add SALDO BANCO (Final) as Footer (Last)
+        let footerHtml = '';
+        const tituloFinal = temColunaProjetada ? 'Valor projetado — não vem do extrato bancário' : 'Saldo inicial da coluna + saldo do dia/mês';
+        footerHtml += `<td class="p-2" title="${escHtml(tituloFinal)}"><i data-lucide="building-2" class="inline-block h-4 w-4 mr-2"></i>Saldo final calculado</td>`;
+        saldosBancoFinal.forEach((saldo, i) => {
+            const totais = temColunaProjetada && i === saldosBancoFinal.length - 1 && headers[headers.length - 1] === 'TOTAIS';
+            const destaque = totais ? { classe: '', titulo: '' } : destaqueLiquidez(i, saldo);
+            const tituloCelula = totais ? 'Anual: saldo final de dezembro. Mensal: saldo inicial do dia 1 mais o previsto do mês.' : destaque.titulo;
+            footerHtml += `<td class="p-2 text-right font-mono ${destaque.classe}" data-testid="saldo-final-${i}"`
+                + (tituloCelula ? ` title="${escHtml(tituloCelula)}"` : '')
+                + `>${ehTotais(i) && saldo === null ? '' : formatCurrency(saldo)}</td>`;
+        });
+        tableFooter.innerHTML = footerHtml;
+
+        // relatorios R25: o extrato na data de referência de cada coluna
+        let extratoHtml = `<td class="p-2" title="Saldo do extrato na data de referência da coluna, com a mesma regra por conta do saldo inicial."><i data-lucide="landmark" class="inline-block h-4 w-4 mr-2"></i>Saldo final bancário (extrato)</td>`;
+        saldoFinalBancario.forEach((saldo, i) => {
+            const lista = saldoFinalBancarioSemPosicao[i] || [];
+            const tipo = saldoFinalBancarioTipos[i];
+            const dataRef = saldoFinalBancarioDatas[i];
+            const classe = tipo === 'POSICAO_INCOMPLETA' ? 'bg-amber-50 text-amber-800 cursor-pointer underline decoration-dotted'
+                : (tipo === 'CALCULADO_DIA_NAO_UTIL' ? 'text-slate-500 cursor-pointer' : '');
+            let titulo = dataRef ? `Extrato de ${_ddmmaaaa(dataRef)}` : '';
+            if (lista.length) titulo += '\n' + resumoSemPosicao(lista, dataRef, 'extrato');
+            extratoHtml += `<td class="p-2 text-right font-mono ${classe}" data-testid="saldo-final-bancario-${i}" data-tipo="${escHtml(tipo || '')}"`
+                + (titulo ? ` title="${escHtml(titulo)}"` : '')
+                + (lista.length ? ` data-chamar="abrirSemPosicao" data-args="${escHtml(JSON.stringify([i, 'extrato']))}"` : '')
+                + `>${tipo === null ? '' : formatCurrency(saldo)}</td>`;
+        });
+        document.getElementById('dfc-table-footer-extrato').innerHTML = extratoHtml;
+        marcarColunas();
+        lucide.createIcons();
+        tableBody.querySelectorAll('.collapsible').forEach(row => {
+            row.firstElementChild.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const id = row.dataset.id;
+                const icon = row.querySelector('.icon-toggle');
+                icon.classList.toggle('expanded');
+                const children = tableBody.querySelectorAll(`tr[data-parent="${id}"]`);
+                children.forEach(ch => {
+                    if (ch.style.display === 'none') {
+                        ch.style.display = 'table-row';
+                    } else {
+                        ch.style.display = 'none';
+                        ch.querySelectorAll('.icon-toggle').forEach(i => i.classList.remove('expanded'));
+                        tableBody.querySelectorAll(`tr[data-parent="${ch.dataset.id}"]`).forEach(gc => gc.style.display = 'none');
+                    }
+                });
+            });
+        });
+        tableBody.querySelectorAll('.clickable-value').forEach(cell => {
+            cell.addEventListener('click', () => {
+                const qualifierId = cell.dataset.qualifierId;
+                const qualifierName = cell.dataset.qualifierName;
+                const col = cell.dataset.col;
+                openEventosModal(qualifierId, qualifierName, col,
+                                 cell.dataset.proprio === '1');
+            });
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        updateDfcDateFilter();
+        updatePeriodFilters();
+        document.getElementById('dfc-periodo-filter').addEventListener('change', () => {
+            updateDfcDateFilter();
+            updatePeriodFilters();
+        });
+        renderDFC();
+        const estrategiaSelect = document.getElementById('estrategia');
+        const cenarioContainer = document.getElementById('cenario-container');
+        const mesesContainer = document.getElementById('meses-container');
+        estrategiaSelect.addEventListener('change', updatePeriodFilters);
+        // relatorios R27: escolher o cenário leva o período para o ano dele
+        // (mês mantido na mensal); não consulta e não usa o relógio do navegador
+        document.getElementById('cenario_id').addEventListener('change', ev => {
+            const opcao = ev.target.selectedOptions[0];
+            const ano = opcao && opcao.dataset.ano;
+            const campo = document.querySelector('#dfc-form [name="mes_ano"]');
+            if (!ano || !campo) return;
+            if (document.getElementById('dfc-periodo-filter').value === 'mes') {
+                const mes = (campo.value || '').split('-')[1] || '01';
+                campo.value = `${ano}-${mes}`;
+                campo.dispatchEvent(new Event('input'));  // o rótulo do mês acompanha
+            } else {
+                if (![...campo.options].some(o => o.value === ano)) campo.add(new Option(ano, ano));
+                campo.value = ano;
+            }
+        });
+        const mesesDropdownBtn = document.getElementById('meses-dropdown-btn');
+        const mesesDropdownMenu = document.getElementById('meses-dropdown-menu');
+        const mesesSelectedText = document.getElementById('meses-selected-text');
+        const todosMeses = document.getElementById('todos-meses');
+        const mesCheckboxes = document.querySelectorAll('.mes-checkbox');
+        mesesDropdownBtn.addEventListener('click', function (e) { e.preventDefault(); mesesDropdownMenu.classList.toggle('hidden'); });
+        document.addEventListener('click', function (e) { if (!mesesDropdownBtn.contains(e.target) && !mesesDropdownMenu.contains(e.target)) { mesesDropdownMenu.classList.add('hidden'); } });
+        function updateDropdownText() { const selected = Array.from(mesCheckboxes).filter(cb => cb.checked); const count = selected.length; if (count === 0) { mesesSelectedText.textContent = 'Nenhum mês selecionado'; } else if (count === mesCheckboxes.length) { mesesSelectedText.textContent = 'Todos os Meses'; } else if (count === 1) { mesesSelectedText.textContent = selected[0].parentElement.querySelector('span').textContent; } else { mesesSelectedText.textContent = `${count} meses selecionados`; } }
+        function checkAllSelected() { const count = Array.from(mesCheckboxes).filter(cb => cb.checked).length; if (count === mesCheckboxes.length) { todosMeses.checked = true; todosMeses.indeterminate = false; } else if (count === 0) { todosMeses.checked = false; todosMeses.indeterminate = false; } else { todosMeses.checked = false; todosMeses.indeterminate = true; } updateDropdownText(); }
+        todosMeses.addEventListener('change', function () { mesCheckboxes.forEach(cb => { cb.checked = this.checked; }); updateDropdownText(); });
+        mesCheckboxes.forEach(cb => { cb.addEventListener('change', checkAllSelected); });
+        checkAllSelected();
+    });
+
+    // relatorios R30: lançamentos da célula, paginados; trocar de célula ou de
+    // página cancela a requisição anterior; texto da origem só por textContent
+    let celulaAtual = null, buscaCelula = null, buscaDetalhe = null;
+
+    // valor como TEXTO puro (formatCurrency devolve HTML para negativo)
+    function moedaTexto(v) {
+        if (v === null || v === undefined) return '—';
+        const n = Number(v);
+        return (n < 0 ? '-' : '') + 'R$ ' + Math.abs(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function _el(tag, attrs = {}, texto = null) {
+        const e = document.createElement(tag);
+        Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+        if (texto !== null && texto !== undefined) e.textContent = texto;
+        return e;
+    }
+
+    function openEventosModal(qualifierId, qualifierName, col, proprio) {
+        const ref = `${dataSelecionada}-${String(col).padStart(2, '0')}`;
+        celulaAtual = {
+            seq: qualifierId, nome: qualifierName, proprio,
+            ref: periodo === 'mes' ? { dia: ref } : { mes: ref },
+            estrategia: document.getElementById('estrategia')?.value || 'realizado',
+            cenario: document.getElementById('cenario_id')?.value || '',
+        };
+        const modal = document.getElementById('modal-eventos');
+        modal.innerHTML = `
+            <div class="bg-white rounded-lg shadow-xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+                <div class="p-4 border-b flex justify-between items-center">
+                    <h2 class="text-xl font-bold" data-testid="eventos-titulo"></h2>
+                    <button class="btn-close-modal text-gray-500 hover:text-gray-800" aria-label="Fechar"><i data-lucide="x" class="h-6 w-6"></i></button>
+                </div>
+                <div class="p-4 flex-grow overflow-y-auto" data-testid="eventos-corpo"></div>
+                <div class="p-4 border-t flex justify-between items-center bg-gray-50 gap-4">
+                    <div class="font-bold" data-testid="eventos-total"></div>
+                    <div class="flex items-center gap-2 text-sm" data-testid="eventos-paginacao"></div>
+                    <button class="btn-close-modal px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">Fechar</button>
+                </div>
+            </div>`;
+        modal.querySelector('[data-testid="eventos-titulo"]').textContent = `Lançamentos: ${qualifierName}`;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        modal.querySelectorAll('.btn-close-modal').forEach(btn => btn.addEventListener('click', fecharEventos));
+        lucide.createIcons();
+        carregarPaginaCelula(0, true);
+    }
+
+    function fecharEventos() {
+        if (buscaCelula) buscaCelula.abort();
+        if (buscaDetalhe) buscaDetalhe.abort();
+        celulaAtual = null;
+        const modal = document.getElementById('modal-eventos');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+
+    function carregarPaginaCelula(pagina, abrindo) {
+        if (!celulaAtual) return;
+        if (buscaCelula) buscaCelula.abort();
+        if (buscaDetalhe) buscaDetalhe.abort();
+        buscaCelula = new AbortController();
+        const params = new URLSearchParams({ seq: celulaAtual.seq, estrategia: celulaAtual.estrategia,
+                                             cenario_id: celulaAtual.cenario, pagina: String(pagina), ...celulaAtual.ref });
+        // Sem o marcador, o backend expandiria os descendentes (R20)
+        if (celulaAtual.proprio) params.set('proprio', '1');
+        const corpo = document.querySelector('[data-testid="eventos-corpo"]');
+        if (abrindo) corpo.replaceChildren(_el('p', { 'data-testid': 'eventos-carregando', class: 'text-gray-500' }, 'Carregando lançamentos...'));
+        fetch(`/relatorios/dfc/eventos?${params.toString()}`, { signal: buscaCelula.signal })
+            .then(r => r.json().then(d => ({ ok: r.ok, d })))
+            .then(({ ok, d }) => {
+                if (!ok) throw new Error(typeof d.detail === 'string' ? d.detail : '');
+                desenharPaginaCelula(d);
+            })
+            .catch(err => {
+                if (err.name === 'AbortError') return;
+                const msg = err.message || 'Erro ao carregar os lançamentos da célula.';
+                // erro ao trocar de página mantém a página anterior na tela
+                if (abrindo) corpo.replaceChildren(_el('p', { 'data-testid': 'eventos-erro', class: 'text-red-700' }, msg));
+                else alert(msg);
+            });
+    }
+
+    function desenharPaginaCelula(d) {
+        const corpo = document.querySelector('[data-testid="eventos-corpo"]');
+        const nLinhas = d.total_linhas;
+        document.querySelector('[data-testid="eventos-total"]').textContent =
+            `Total: ${moedaTexto(d.total)} (${nLinhas} ${nLinhas === 1 ? 'lançamento' : 'lançamentos'})`;
+        const pag = document.querySelector('[data-testid="eventos-paginacao"]');
+        pag.replaceChildren();
+        const paginas = Math.max(1, Math.ceil(nLinhas / d.tamanho));
+        if (nLinhas > d.tamanho) {
+            const ant = _el('button', { type: 'button', class: 'px-2 py-1 border rounded', 'data-testid': 'eventos-anterior' }, 'Anterior');
+            const prox = _el('button', { type: 'button', class: 'px-2 py-1 border rounded', 'data-testid': 'eventos-proxima' }, 'Próxima');
+            ant.disabled = d.pagina === 0;
+            prox.disabled = d.pagina + 1 >= paginas;
+            ant.addEventListener('click', () => carregarPaginaCelula(d.pagina - 1, false));
+            prox.addEventListener('click', () => carregarPaginaCelula(d.pagina + 1, false));
+            pag.append(ant, _el('span', { 'data-testid': 'eventos-pagina' }, `Página ${d.pagina + 1} de ${paginas}`), prox);
+        }
+        if (!d.eventos.length) {
+            corpo.replaceChildren(_el('p', { 'data-testid': 'eventos-vazio', class: 'text-gray-500' }, 'Nenhum lançamento nesta célula.'));
+            return;
+        }
+        const extras = d.colunas_extras || [];
+        const tabela = _el('table', { class: 'w-full text-left text-sm', 'data-testid': 'eventos-tabela' });
+        tabela.append(_el('caption', { class: 'sr-only' }, 'Lançamentos que formam o valor da célula'));
+        const cab = _el('tr', { class: 'bg-gray-100' });
+        ['Data', 'Qualificador', 'Documento', 'Conta', 'Fonte', 'Valor (R$)', 'Origem', ...extras.map(c => c.rotulo)]
+            .forEach((t, i) => cab.append(_el('th', { class: 'p-2' + (i === 5 ? ' text-right' : '') }, t)));
+        const thead = _el('thead'); thead.append(cab); tabela.append(thead);
+        const tbody = _el('tbody');
+        const ncol = 7 + extras.length;
+        d.eventos.forEach(ev => {
+            const tr = _el('tr', { class: 'border-b' + (ev.tem_detalhe ? ' cursor-pointer hover:bg-blue-50' : ''), 'data-testid': 'evento-linha' });
+            const celulas = [ev.data, ev.qualificador || ev.descricao, ev.documento, ev.conta, ev.fonte, null, ev.origem,
+                             ...extras.map(c => (ev.extras || {})[c.chave])];
+            celulas.forEach((v, i) => {
+                const td = _el('td', { class: 'p-2' + (i === 5 ? ' text-right font-mono' : '') });
+                if (i === 5) {
+                    td.textContent = moedaTexto(ev.valor);
+                    if (ev.valor < 0) td.classList.add('text-red-700');
+                } else {
+                    td.textContent = v === null || v === undefined || v === '' ? '—' : v;
+                }
+                tr.append(td);
+            });
+            if (ev.tem_detalhe) {
+                tr.setAttribute('title', 'Ver o detalhe do documento');
+                tr.setAttribute('aria-expanded', 'false');
+                tr.addEventListener('click', () => alternarDetalhe(tr, ev.seq_lancamento, ncol));
+            }
+            tbody.append(tr);
+        });
+        tabela.append(tbody);
+        corpo.replaceChildren(tabela);
+    }
+
+    function alternarDetalhe(tr, seq, ncol) {
+        const aberto = document.querySelector('[data-testid="evento-detalhe"]');
+        const eraEste = aberto && aberto.previousElementSibling === tr;
+        if (buscaDetalhe) buscaDetalhe.abort();
+        if (aberto) {
+            aberto.previousElementSibling.setAttribute('aria-expanded', 'false');
+            aberto.remove();
+        }
+        if (eraEste) return;  // segundo clique fecha
+        const linha = _el('tr', { 'data-testid': 'evento-detalhe', class: 'bg-blue-50' });
+        const td = _el('td', { colspan: String(ncol), class: 'p-3 text-sm' }, 'Carregando o detalhe do documento...');
+        linha.append(td);
+        tr.after(linha);
+        tr.setAttribute('aria-expanded', 'true');
+        buscaDetalhe = new AbortController();
+        fetch(`/relatorios/dfc/lancamentos/${seq}/detalhe`, { signal: buscaDetalhe.signal })
+            .then(r => r.json().then(d => ({ status: r.status, d })))
+            .then(({ status, d }) => {
+                if (status === 404 && typeof d.detail === 'string') { td.textContent = d.detail; return; }
+                if (status !== 200) { td.textContent = 'Não foi possível carregar o detalhe do documento.'; return; }
+                td.replaceChildren();
+                if (d.mensagem) { td.append(_el('p', { class: 'text-gray-600' }, d.mensagem)); return; }
+                const dl = _el('dl', { class: 'grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1' });
+                d.atributos.forEach(a => {
+                    dl.append(_el('dt', { class: 'font-semibold text-gray-700' }, a.rotulo),
+                              _el('dd', { 'data-testid': 'detalhe-valor' }, a.valor === null ? '—' : a.valor));
+                });
+                td.append(dl);
+            })
+            .catch(err => { if (err.name !== 'AbortError') td.textContent = 'Não foi possível carregar o detalhe do documento.'; });
+    }
+</script>
+{% endblock %}

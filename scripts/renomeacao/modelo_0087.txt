@@ -1,0 +1,186 @@
+"""renomeia tabelas, objetos e códigos de permissão
+
+Revision ID: 0087
+Revises: 0086
+Create Date: 2026-12-15 18:00:00.000000
+
+Change `renomear-tabelas-e-permissoes` (infraestrutura-banco R22,
+controle-acesso R30): as tabelas passam a `fluxo_*` (sinônimo nas que
+coincidiam com a implementação de referência), views a `vw_fluxo_*`, índices
+e constraints acompanham; códigos de permissão passam a `recurso.acao`.
+
+Os mapas estão CONGELADOS aqui (gerados por scripts/renomeacao a partir do
+banco na 0086): a migração não importa os models. Esta é a ponte — o único
+arquivo, além das migrações anteriores, que ainda cita os nomes antigos.
+
+- PostgreSQL: RENAME (FKs e views acompanham a tabela); nome acima de 63
+  caracteres é renomeado pelo antigo truncado, como o banco o guardou.
+- SQLite: reconstrução pelo catálogo (`sqlite_master`): tabela nova com o SQL
+  de nomes trocados, cópia, remoção da antiga; índices e views recriados.
+- Código de permissão fora do mapa (customização do ente) fica como está.
+"""
+import logging
+import re
+from typing import Sequence, Union
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = '0087'
+down_revision: Union[str, None] = '0086'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+logger = logging.getLogger("alembic.runtime.migration")
+LIMITE_PG = 63
+
+TABELAS = #TABELAS#
+
+VIEWS = #VIEWS#
+
+INDICES = #INDICES#
+
+#: (tabela antiga, constraint antiga, constraint nova)
+CONSTRAINTS = #CONSTRAINTS#
+
+PERMISSOES = #PERMISSOES#
+
+
+def _inverter(mapa: dict) -> dict:
+    return {novo: velho for velho, novo in mapa.items()}
+
+
+def _todos_os_nomes(ida: bool) -> dict:
+    nomes = {**TABELAS, **VIEWS, **INDICES, **{velho: novo for _, velho, novo in CONSTRAINTS}}
+    return nomes if ida else _inverter(nomes)
+
+
+def _substituidor(nomes: dict):
+    """Troca identificadores inteiros (com ou sem aspas) pelo mapa, o maior primeiro."""
+    ordem = sorted(nomes, key=len, reverse=True)
+    padrao = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(map(re.escape, ordem)) + r")(?![A-Za-z0-9_])")
+    return lambda sql: padrao.sub(lambda m: nomes[m.group(1)], sql)
+
+
+def _sqlite(bind, ida: bool) -> None:
+    tabelas = TABELAS if ida else _inverter(TABELAS)
+    trocar = _substituidor(_todos_os_nomes(ida))
+    # O driver do SQLite só abre transação antes de DML: sem isto, o DROP VIEW e
+    # o primeiro CREATE TABLE ficariam gravados se a cópia falhasse no meio. O
+    # savepoint abre a transação já no primeiro DDL; o COMMIT do Alembic fecha.
+    bind.exec_driver_sql("SAVEPOINT renomeacao_0087")
+    catalogo = bind.execute(sa.text("SELECT type, name, tbl_name, sql FROM sqlite_master")).all()
+    views = [(n, s) for t, n, _, s in catalogo if t == "view"]
+    # todo índice explícito das tabelas reconstruídas (o DROP TABLE os leva),
+    # inclusive os que não mudam de nome e os criados pelo ente
+    indices = [s for t, _, tbl, s in catalogo if t == "index" and s and tbl in tabelas]
+    # órfãs que o banco já tinha (o SQLite da aplicação não liga foreign_keys):
+    # a renomeação não pode criar outras, mas não deve travar por causa delas
+    orfas_antes = _orfas_por_tabela(bind, tabelas)
+    contagens = {}
+    for nome, _ in views:
+        bind.execute(sa.text(f'DROP VIEW "{nome}"'))
+    for tipo, nome, _, sql in catalogo:
+        if tipo != "table" or nome not in tabelas:
+            continue
+        novo = tabelas[nome]
+        contagens[novo] = bind.execute(sa.text(f'SELECT count(*) FROM "{nome}"')).scalar()
+        bind.execute(sa.text(trocar(sql)))
+        bind.execute(sa.text(f'INSERT INTO "{novo}" SELECT * FROM "{nome}"'))
+        bind.execute(sa.text(f'DROP TABLE "{nome}"'))
+    for sql in indices:
+        bind.execute(sa.text(trocar(sql)))
+    for _, sql in views:
+        bind.execute(sa.text(trocar(sql)))
+    for tabela, esperado in contagens.items():
+        obtido = bind.execute(sa.text(f'SELECT count(*) FROM "{tabela}"')).scalar()
+        if obtido != esperado:
+            raise RuntimeError(f"{tabela}: {obtido} linhas depois de renomear, eram {esperado}")
+    novas = {t: n for t, n in _orfas_por_tabela(bind, {}).items() if n > orfas_antes.get(t, 0)}
+    if novas:
+        raise RuntimeError(f"linha órfã (chave estrangeira) criada pela renomeação: {novas}")
+    restos = [n for (n,) in bind.execute(sa.text("SELECT name FROM sqlite_master")) if n in tabelas]
+    if restos:
+        raise RuntimeError(f"tabelas com o nome anterior depois de renomear: {restos[:5]}")
+
+
+def _orfas_por_tabela(bind, tabelas: dict) -> dict:
+    """Violações de chave estrangeira por tabela, já com o nome de destino."""
+    contagem = {}
+    for linha in bind.exec_driver_sql("PRAGMA foreign_key_check").all():
+        tabela = tabelas.get(linha[0], linha[0])
+        contagem[tabela] = contagem.get(tabela, 0) + 1
+    if contagem:
+        logger.warning("Linhas órfãs (chave estrangeira) já existentes no banco: %s", contagem)
+    return contagem
+
+
+def _pg(bind, ida: bool) -> None:
+    tabelas = TABELAS if ida else _inverter(TABELAS)
+    views = VIEWS if ida else _inverter(VIEWS)
+    indices = INDICES if ida else _inverter(INDICES)
+    for velho, novo in tabelas.items():
+        op.execute(f'ALTER TABLE IF EXISTS "{velho[:LIMITE_PG]}" RENAME TO "{novo}"')
+    for velho, novo in views.items():
+        op.execute(f'ALTER VIEW IF EXISTS "{velho[:LIMITE_PG]}" RENAME TO "{novo}"')
+    for velho, novo in indices.items():
+        if velho != novo:
+            op.execute(f'ALTER INDEX IF EXISTS "{velho[:LIMITE_PG]}" RENAME TO "{novo}"')
+    existentes = {(t, c) for t, c in bind.execute(sa.text(
+        "SELECT rel.relname, con.conname FROM pg_constraint con JOIN pg_class rel ON rel.oid = con.conrelid "
+        "WHERE rel.relnamespace = 'public'::regnamespace"))}
+    for tabela_antiga, velho, novo in CONSTRAINTS:
+        tabela = (TABELAS[tabela_antiga] if ida else tabela_antiga)[:LIMITE_PG]
+        de, para = (velho, novo) if ida else (novo, velho)
+        if (tabela, de[:LIMITE_PG]) in existentes:
+            op.execute(f'ALTER TABLE "{tabela}" RENAME CONSTRAINT "{de[:LIMITE_PG]}" TO "{para}"')
+    # sequences de colunas serial: o nome deriva da tabela
+    antigo = "fl" + "c_" if ida else "fluxo_"
+    for (nome,) in bind.execute(sa.text(
+            "SELECT relname FROM pg_class WHERE relkind = 'S' AND relnamespace = 'public'::regnamespace "
+            "AND relname LIKE :p"), {"p": f"%{antigo}%"}).all():
+        novo = _trocar_sequence(nome, ida)
+        if novo != nome:
+            op.execute(f'ALTER SEQUENCE "{nome}" RENAME TO "{novo}"')
+
+
+def _trocar_sequence(nome: str, ida: bool) -> str:
+    """`<tabela>_<coluna>_seq`: troca a tabela pelo maior nome do mapa."""
+    mapa = TABELAS if ida else _inverter(TABELAS)
+    for velho in sorted(mapa, key=len, reverse=True):
+        if nome.startswith(velho + "_"):
+            return mapa[velho] + nome[len(velho):]
+    return nome
+
+
+def _permissoes(tabela: str, mapa: dict) -> None:
+    for velho, novo in mapa.items():
+        op.execute(sa.text(f"UPDATE {tabela} SET cod_permissao = :novo WHERE cod_permissao = :velho")
+                   .bindparams(novo=novo, velho=velho))
+
+
+def _avisar_fontes(bind, tabela: str, antigo: str) -> None:
+    for seq, nome in bind.execute(sa.text(
+            f"SELECT seq_fonte_extracao, nom_fonte FROM {tabela} WHERE CAST(json_config AS TEXT) LIKE :p"),
+            {"p": f"%{antigo}%"}):
+        logger.warning("Fonte de extração %s (%s) cita tabela com o nome antigo no json_config: revise.",
+                       seq, nome)
+
+
+def upgrade() -> None:
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        _pg(bind, ida=True)
+    else:
+        _sqlite(bind, ida=True)
+    _permissoes(TABELAS["fl" + "c_permissao"], PERMISSOES)
+    _avisar_fontes(bind, TABELAS["fl" + "c_fonte_extracao"], "fl" + "c_")
+
+
+def downgrade() -> None:
+    bind = op.get_bind()
+    _permissoes(TABELAS["fl" + "c_permissao"], _inverter(PERMISSOES))
+    if bind.dialect.name == "postgresql":
+        _pg(bind, ida=False)
+    else:
+        _sqlite(bind, ida=False)

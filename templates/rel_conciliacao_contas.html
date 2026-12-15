@@ -1,0 +1,167 @@
+{% extends 'base.html' %}
+{% block content %}
+{% set q = consulta | urlencode %}
+<div class="flex items-center mb-6">
+  <a href="{{ url_for('relatorios') }}" class="text-gray-500 hover:text-gray-700">
+    <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+  </a>
+  <h2 class="text-xl font-semibold text-gray-700 ml-4">Conciliação Contábil × Bancária por Conta</h2>
+</div>
+
+<form method="GET" class="bg-white p-4 rounded-lg shadow-sm mb-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-end"
+  data-testid="form-conciliacao">
+  <input type="hidden" name="filtrado" value="1">
+  <div>
+    <label class="block text-sm text-gray-600" for="data_inicio">Data inicial</label>
+    <input type="date" id="data_inicio" name="data_inicio" data-testid="filtro-data-inicio"
+      value="{{ filtro.data_inicio.isoformat() if filtro.data_inicio else '' }}" class="w-full rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="data_fim">Data final</label>
+    <input type="date" id="data_fim" name="data_fim" data-testid="filtro-data-fim"
+      value="{{ filtro.data_fim.isoformat() if filtro.data_fim else '' }}" class="w-full rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="banco">Bancos</label>
+    <select id="banco" name="banco" multiple size="3" data-testid="filtro-banco" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      {% for codigo, rotulo in opcoes_banco %}
+      <option value="{{ codigo }}" {% if codigo in filtro.bancos %}selected{% endif %}>{{ rotulo }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="tipo_conta"
+      title="O tipo é do cadastro: com ele, as contas só no contábil (fora do cadastro) saem">Tipos de conta</label>
+    <select id="tipo_conta" name="tipo_conta" multiple size="3" data-testid="filtro-tipo-conta" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      {% for t in tipos_conta %}
+      <option value="{{ t.seq_tipo_conta }}" {% if t.seq_tipo_conta|string in filtro.tipos_conta %}selected{% endif %}>{{ t.txt_sigla }}</option>
+      {% endfor %}
+      <option value="sem" {% if 'sem' in filtro.tipos_conta %}selected{% endif %}>Não classificada</option>
+    </select>
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="agencia">Agência</label>
+    <input type="text" id="agencia" name="agencia" value="{{ filtro.agencia or '' }}" maxlength="20"
+      data-testid="filtro-agencia" class="w-full rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="conta">Conta</label>
+    <input type="text" id="conta" name="conta" value="{{ filtro.conta or '' }}" maxlength="30"
+      data-testid="filtro-conta" class="w-full rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="fonte">Fonte</label>
+    <input type="text" id="fonte" name="fonte" value="{{ filtro.fonte or '' }}" maxlength="20"
+      data-testid="filtro-fonte" class="w-full rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="unidade_gestora">Unidade gestora</label>
+    <input type="text" id="unidade_gestora" name="unidade_gestora" value="{{ filtro.unidade_gestora or '' }}" maxlength="20"
+      data-testid="filtro-unidade" class="w-full rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="situacao">Situação</label>
+    <select id="situacao" name="situacao" data-testid="filtro-situacao" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      {% for valor, rotulo in [('todas', 'Todas'), ('divergentes', 'Somente divergentes'), ('conciliados', 'Somente conciliados'), ('nao_casados', 'Somente não casados')] %}
+      {% if valor != 'nao_casados' or not filtro.somente_comum %}
+      <option value="{{ valor }}" {% if valor == filtro.situacao %}selected{% endif %}>{{ rotulo }}</option>
+      {% endif %}
+      {% endfor %}
+    </select>
+  </div>
+  <label class="flex items-center gap-2 text-sm text-gray-700">
+    <input type="checkbox" name="comum" value="1" data-testid="filtro-comum" {% if filtro.somente_comum %}checked{% endif %}>
+    Somente contas em comum
+  </label>
+  <div>
+    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">Filtrar</button>
+  </div>
+</form>
+
+{% if erro %}
+<div class="bg-red-50 border-l-4 border-red-400 p-4 mb-4 text-sm text-red-700" data-testid="erro-filtro">{{ erro }}</div>
+{% endif %}
+
+{% if dados %}
+<div class="bg-blue-50 border-l-4 border-blue-400 p-4 mb-4 text-sm text-blue-700" data-testid="nota-conciliacao">
+  Compara, por conta e dia, o total contábil (conta corrente + aplicação de todas as fontes) com a soma dos saldos
+  bancários dos fundos no mesmo dia. Diferença = banco − contábil. Conciliado: diferença inferior a
+  R$ {{ '%.2f'|format(dados.tolerancia) }}{% if dados.tolerancia == 0 %} (só diferença exata){% endif %}.
+  As fontes e unidades gestoras são detalhe do lado contábil.
+</div>
+
+{% set t = dados.totais %}
+{% if t.data %}
+<div class="bg-white p-4 rounded-lg shadow-sm mb-4" data-testid="totais-conciliacao">
+  <p class="text-xs text-gray-500 mb-2" data-testid="totais-data">Totais da posição de {{ t.data.strftime('%d/%m/%Y') }} — a data mais
+    recente do resultado. Saldo é estoque: posições de dias diferentes não se somam.</p>
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+    <div>Contábil (conciliável): <strong data-testid="total-contabil">{{ t.conciliavel_contabil | format_currency }}</strong></div>
+    <div>Banco (conciliável): <strong data-testid="total-banco">{{ t.conciliavel_banco | format_currency }}</strong></div>
+    <div>Diferença: <strong data-testid="total-diferenca">{{ t.diferenca | format_currency }}</strong></div>
+    <div data-testid="contagem">
+      {% for codigo, qtd in t.contagem.items() %}{{ {'CONCILIADO': 'Conciliados', 'DIVERGENTE': 'Divergentes', 'SO_CONTABIL': 'Só no contábil', 'SO_BANCO': 'Só no banco'}[codigo] }}: <span data-testid="contagem-{{ codigo }}">{{ qtd }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
+    </div>
+  </div>
+  {% if not dados.somente_comum %}
+  <p class="text-xs text-gray-500 mt-2" data-testid="total-geral">Geral (lados não comparáveis entre si): contábil
+    {{ t.geral_contabil | format_currency }} · banco {{ t.geral_banco | format_currency }} · diferença —</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="bg-white p-4 rounded-lg shadow-sm overflow-x-auto">
+  <table class="min-w-full text-sm" data-testid="tabela-conciliacao">
+    <thead class="bg-gray-50">
+      <tr>
+        <th class="p-2 text-left">Data</th><th class="p-2 text-left">Banco/Agência/Conta</th>
+        <th class="p-2 text-right">Conta corrente</th><th class="p-2 text-right">Aplicação</th>
+        <th class="p-2 text-right">Contábil</th><th class="p-2 text-right">Banco</th>
+        <th class="p-2 text-right" title="Banco − Contábil">Diferença</th><th class="p-2 text-left">Situação</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for l in dados.linhas %}
+      {% set n = l.numeros[0] if l.numeros else (l.conta.cod_banco, l.conta.num_agencia, l.conta.num_conta) %}
+      <tr class="border-b align-top" data-testid="linha-conciliacao-{{ n[2] }}-{{ l.data.isoformat() }}">
+        <td class="p-2 whitespace-nowrap">{{ l.data.strftime('%d/%m/%Y') }}</td>
+        <td class="p-2">
+          {% for b, a, c in (l.numeros or [n]) %}<div>{{ b }} / {{ a }} / {{ c }}</div>{% endfor %}
+          {% if l.nome %}<div class="text-xs text-gray-500">{{ l.nome }}</div>{% endif %}
+          {% if l.ambigua %}<div class="text-xs text-amber-700" data-testid="aviso-ambigua">{{ aviso_ambiguo }}</div>{% endif %}
+          {% if l.fontes %}
+          <details class="text-xs text-gray-600 mt-1" data-testid="fontes-{{ n[2] }}-{{ l.data.isoformat() }}">
+            <summary>{{ l.qtd_fontes }} fonte(s) · {{ l.qtd_unidades }} UG(s)</summary>
+            <ul class="ml-3 list-disc">
+              {% for e in l.fontes %}
+              <li>Fonte {{ e.cod_fonte }}{% if e.nom_fonte %} — {{ e.nom_fonte }}{% endif %}{% if e.cod_unidade_gestora %} · UG {{ e.cod_unidade_gestora }}{% if e.sgl_unidade_gestora %} {{ e.sgl_unidade_gestora }}{% endif %}{% endif %}:
+                {{ e.val_total | format_currency }}</li>
+              {% endfor %}
+            </ul>
+          </details>
+          {% endif %}
+        </td>
+        <td class="p-2 text-right">{% if l.contabil_cc is not none %}{{ l.contabil_cc | format_currency }}{% else %}-{% endif %}</td>
+        <td class="p-2 text-right">{% if l.contabil_aplicacao is not none %}{{ l.contabil_aplicacao | format_currency }}{% else %}-{% endif %}</td>
+        <td class="p-2 text-right font-semibold">{% if l.contabil_total is not none %}{{ l.contabil_total | format_currency }}{% else %}-{% endif %}</td>
+        <td class="p-2 text-right font-semibold">{% if l.banco is not none %}{{ l.banco | format_currency }}{% else %}-{% endif %}</td>
+        <td class="p-2 text-right">{% if l.diferenca is not none %}{{ l.diferenca | format_currency }}{% else %}-{% endif %}</td>
+        <td class="p-2" data-testid="situacao-{{ n[2] }}-{{ l.data.isoformat() }}" title="{{ l.dica or '' }}">{{ l.rotulo }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="p-4 text-center text-gray-400" data-testid="tabela-vazia">{{ msg_vazio }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if dados.paginas > 1 %}
+  <div class="flex items-center justify-between mt-4 text-sm" data-testid="paginacao">
+    <span>Página {{ dados.pagina }} de {{ dados.paginas }} ({{ dados.total_linhas }} linhas)</span>
+    <div class="flex gap-2">
+      {% if dados.pagina > 1 %}<a class="px-3 py-1 border rounded" data-testid="pagina-anterior" href="?pagina={{ dados.pagina - 1 }}&{{ q }}">Anterior</a>{% endif %}
+      {% if dados.pagina < dados.paginas %}<a class="px-3 py-1 border rounded" data-testid="pagina-proxima" href="?pagina={{ dados.pagina + 1 }}&{{ q }}">Próxima</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

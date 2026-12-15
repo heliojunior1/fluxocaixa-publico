@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R95–R96: repasses do exercício e importação por planilha #}
+<div class="space-y-6" data-testid="tela-repasses">
+    {% include '_abas_programacao.html' %}
+    <div class="bg-white p-6 rounded-lg shadow-md border">
+        <h2 class="text-2xl font-semibold text-gray-800">Repasses de {{ g.ano }}</h2>
+        <p class="text-sm text-gray-500">Repasse de cada mês por beneficiário, já consolidado (o estorno reduz o mês).
+            <a class="underline text-primary-600" href="/programacao-financeira/repasses/beneficiarios" data-testid="link-beneficiarios">Beneficiários</a></p>
+    </div>
+    <form method="get" action="/programacao-financeira/repasses" class="flex items-end gap-2 text-sm">
+        <div><label for="f-mes-rep" class="block text-xs text-gray-600">Mês</label>
+            <input id="f-mes-rep" type="month" name="mes" value="{{ mes_txt }}" class="border rounded px-2 py-1" data-testid="repasses-mes"></div>
+        <button type="submit" class="px-3 py-2 border rounded" data-testid="repasses-consultar">Consultar</button>
+    </form>
+
+    {# desembolso R97–R100: painel do duodécimo do mês #}
+    {% macro dv(v) %}{% if v is none %}—{% else %}<span class="{{ 'text-red-700' if v < 0 else '' }}">{{ v | reais }}</span>{% endif %}{% endmacro %}
+    {# revisão B1: no desvio, acima do esperado (> 0) pede atenção; abaixo é bom #}
+    {% macro desvio(v) %}{% if v is none %}—{% else %}<span class="{{ 'text-amber-700' if v > 0 else '' }}">{{ v | reais }}</span>{% endif %}{% endmacro %}
+    <div class="bg-white rounded-lg shadow-md border overflow-x-auto" data-testid="painel-repasses">
+        <h3 class="font-semibold text-gray-800 p-3">Repasses de {{ '%02d/%04d' % (p.mes, p.ano) }} — referência = dotação atualizada da rubrica no exercício; situação pelo acumulado</h3>
+        {% if p.grupos %}
+        <table class="min-w-full text-sm"><thead class="bg-gray-50 text-left text-xs text-gray-600"><tr>
+            <th class="p-2">Beneficiário</th><th class="p-2 text-right">Referência anual</th><th class="p-2 text-right">Repasse no mês</th><th class="p-2 text-right">1/12</th><th class="p-2 text-right">Desvio do mês</th><th class="p-2 text-right">Acumulado</th><th class="p-2 text-right">Esperado ({{ p.mes }}/12)</th><th class="p-2 text-right">% repassado</th><th class="p-2">Situação</th></tr></thead>
+        <tbody>{% for g in p.grupos %}
+            <tr class="bg-gray-50 font-semibold" data-testid="grupo-repasse-{{ g.codigo }}"><td class="p-2" colspan="2">{{ g.nome }}</td><td class="p-2 text-right">{{ g.repasse_mes | reais }}</td><td></td><td></td><td class="p-2 text-right">{{ g.acumulado | reais }}</td><td colspan="3"></td></tr>
+            {% for x in g.linhas %}{% set d = x.d %}
+            <tr class="border-t" data-testid="repasse-{{ x.linha.b.seq_beneficiario_repasse }}">
+                <td class="p-2">{{ x.linha.b.nom_beneficiario }}<span class="block text-xs text-gray-500">{{ x.linha.b.cod_orgao }} · {{ x.linha.rubrica }}</span></td>
+                <td class="p-2 text-right" {% if x.composicao %}title="dotação inicial {{ x.composicao.inicial | reais }}{% if x.composicao.dotacoes > 1 %} ({{ x.composicao.dotacoes }} dotações na rubrica){% endif %} + créditos {{ x.composicao.creditos | reais }} − reduções {{ x.composicao.reducoes | reais }}"{% endif %}>{{ dv(d.referencia) }}</td>
+                <td class="p-2 text-right">{{ dv(d.repasse_mes) }}</td><td class="p-2 text-right">{{ dv(d.doze_avos) }}</td><td class="p-2 text-right">{{ desvio(d.desvio_mes) }}</td>
+                <td class="p-2 text-right">{{ dv(d.acumulado) }}</td><td class="p-2 text-right">{{ dv(d.esperado) }}</td>
+                <td class="p-2 text-right">{{ (('%.2f' % d.percentual).replace('.', ',') ~ '%') if d.percentual is not none else '—' }}</td>
+                <td class="p-2"><span class="{{ 'text-amber-700 font-semibold' if d.situacao == 'ACIMA' else ('text-green-700' if d.situacao == 'EM_DIA' else 'text-gray-500') }}" data-testid="situacao-{{ x.linha.b.seq_beneficiario_repasse }}">{{ d.rotulo }}</span></td>
+            </tr>{% endfor %}
+        {% endfor %}
+            <tr class="border-t font-semibold" data-testid="total-repasses"><td class="p-2" colspan="2">Total de repasses — {{ '%02d/%04d' % (p.mes, p.ano) }}</td><td class="p-2 text-right">{{ p.repasse_mes | reais }}</td><td></td><td></td><td class="p-2 text-right">{{ p.acumulado | reais }}</td><td colspan="3"></td></tr>
+        </tbody></table>
+        {% else %}<p class="p-3 text-gray-500" data-testid="painel-repasses-vazio">{{ p.msg_vazio }}</p>{% endif %}
+    </div>
+
+    <h3 class="font-semibold text-gray-800">Grade do exercício {{ g.ano }}</h3>
+    <form method="get" action="/programacao-financeira/repasses" class="flex items-end gap-2 text-sm">
+        <div><label for="f-ano-rep" class="block text-xs text-gray-600">Exercício</label>
+            <input id="f-ano-rep" name="ano" value="{{ g.ano }}" maxlength="4" class="border rounded px-2 py-1 w-24" data-testid="repasses-ano"></div>
+        <button type="submit" class="px-3 py-2 border rounded">Consultar</button>
+    </form>
+    <div class="bg-white rounded-lg shadow-md border overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="grade-repasses">
+            <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr><th class="p-2">Beneficiário</th>
+                {% for mes in range(1, 13) %}<th class="p-2 text-right">{{ '%02d' % mes }}</th>{% endfor %}<th class="p-2 text-right">Total</th></tr></thead>
+            <tbody>
+            {% for l in g.linhas %}
+            <tr class="border-t" data-testid="grade-{{ l.linha.b.seq_beneficiario_repasse }}">
+                <td class="p-2">{{ l.linha.b.nom_beneficiario }}<span class="block text-xs text-gray-500">{{ l.linha.b.cod_orgao }} · {{ l.linha.rubrica }}</span></td>
+                {% for m in l.meses %}<td class="p-2 text-right" data-testid="grade-{{ l.linha.b.seq_beneficiario_repasse }}-{{ m.mes }}">{% if m.valor is not none %}{{ m.valor | reais }}<span class="block text-xs text-gray-500">{{ m.origem }}</span>{% else %}—{% endif %}</td>{% endfor %}
+                <td class="p-2 text-right font-semibold">{{ l.total | reais }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="14" class="p-4 text-gray-500" data-testid="grade-vazia">Nenhum beneficiário de repasse ativo.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if tem_permissao(request, 'repasse.importar') %}
+    <form method="post" action="/programacao-financeira/repasses/importar" enctype="multipart/form-data" class="bg-white p-4 rounded-lg shadow-md border flex flex-wrap items-end gap-3 text-sm" data-testid="form-importar-repasse">
+        <div><label for="f-ano-imp" class="block text-xs text-gray-600">Exercício</label>
+            <input id="f-ano-imp" name="ano_import" value="{{ g.ano }}" maxlength="4" class="border rounded px-2 py-1 w-24" data-testid="importar-ano"></div>
+        <div><label for="f-arq-rep" class="block text-xs text-gray-600">Planilha CSV (mes;orgao;valor)</label>
+            <input id="f-arq-rep" type="file" name="arquivo" accept=".csv,.txt" required data-testid="importar-arquivo"></div>
+        <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="importar-repasse">Pré-visualizar</button>
+        <p class="w-full text-xs text-gray-500">Valor negativo é estorno; linhas do mesmo mês e órgão somam. A planilha substitui só os meses e órgãos que traz; mês 13 em diante (encerramento) é ignorado; uma linha com erro invalida o mês e órgão dela.</p>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

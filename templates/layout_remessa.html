@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R69: layout do arquivo de remessa do lote liberado #}
+<div class="space-y-6" data-testid="tela-layout-remessa">
+    {% if tem_permissao(request, 'documento_pagar.consultar') %}{% include '_abas_programacao.html' %}{% endif %}
+    <div class="bg-white p-6 rounded-lg shadow-md border">
+        <h2 class="text-2xl font-semibold text-gray-800">Layout do arquivo de remessa</h2>
+        <p class="text-sm text-gray-500">Na aprovação do lote, o layout ativo é retratado e a remessa é gravada com as
+            linhas prontas: mudar o layout não altera o arquivo de lote já aprovado. Sem layout ativo, o lote é
+            aprovado sem arquivo de remessa. Cada coluna tem título, tipo (<code>T</code> texto ou <code>N</code>
+            número), conteúdo com campos entre chaves (ex.: <code>Lote {lote} · {documento}</code>), conteúdo do modo
+            agrupado (opcional) e tamanho máximo (opcional).</p>
+    </div>
+    <div class="bg-white p-4 rounded-lg shadow border text-sm" data-testid="layout-ativo">
+        {% if ativo %}
+        <p>Ativo: <b data-testid="layout-ativo-nome">{{ ativo.nom_layout }}</b> — aba "{{ retrato.nom_aba }}",
+            {{ retrato.colunas | length }} coluna(s), agrupamento por {{ retrato.agrupamento | join(', ') }}.</p>
+        {% if tem_permissao(request, 'layout_remessa.manter') %}
+        <form method="post" action="/programacao-financeira/layout-remessa/inativar" class="mt-2"
+              onsubmit="return confirm('Inativar o layout? Os próximos lotes aprovados não terão remessa.');">
+            <button type="submit" class="px-3 py-1 border rounded" data-testid="inativar-layout">Inativar layout</button>
+        </form>
+        {% endif %}
+        {% else %}<p data-testid="sem-layout">Nenhum layout de remessa ativo: os lotes são aprovados sem arquivo de remessa.</p>{% endif %}
+    </div>
+    {% if tem_permissao(request, 'layout_remessa.manter') %}
+    <form method="post" action="/programacao-financeira/layout-remessa" class="bg-white p-4 rounded-lg shadow-md border space-y-3 text-sm" data-testid="form-layout-remessa">
+        {% if erro %}<p class="bg-red-50 border border-red-300 text-red-800 p-2 rounded" data-testid="erro-layout">{{ erro }}</p>{% endif %}
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div><label for="f-nome" class="block text-xs text-gray-600">Nome do layout</label>
+                <input id="f-nome" name="nom_layout" maxlength="100" value="{{ f.nom_layout }}" class="w-full border rounded px-2 py-1" data-testid="layout-nome"></div>
+            <div><label for="f-aba" class="block text-xs text-gray-600">Nome da aba</label>
+                <input id="f-aba" name="nom_aba" maxlength="31" value="{{ f.nom_aba }}" class="w-full border rounded px-2 py-1" data-testid="layout-aba"></div>
+            <div><label for="f-modo" class="block text-xs text-gray-600">Modo pré-selecionado</label>
+                <select id="f-modo" name="cod_modo_padrao" class="w-full border rounded px-2 py-1" data-testid="layout-modo">
+                    <option value="I" {{ 'selected' if f.cod_modo_padrao == 'I' }}>Individual</option>
+                    <option value="A" {{ 'selected' if f.cod_modo_padrao == 'A' }}>Agrupado</option></select></div>
+            <div class="flex items-center gap-2 pt-4"><input id="f-cabecalho" type="checkbox" name="ind_cabecalho" value="S" {{ 'checked' if f.ind_cabecalho == 'S' }} data-testid="layout-cabecalho">
+                <label for="f-cabecalho">Cabeçalho na primeira linha</label></div>
+        </div>
+        <div><label for="f-agrupamento" class="block text-xs text-gray-600">Critério de agrupamento (campos separados por vírgula: {{ criterios | join(', ') }})</label>
+            <input id="f-agrupamento" name="agrupamento" value="{{ f.agrupamento }}" class="w-full border rounded px-2 py-1" data-testid="layout-agrupamento"></div>
+        <div><label for="f-colunas" class="block text-xs text-gray-600">Colunas (lista JSON: titulo, tipo, conteudo, conteudo_agrupado, tamanho)</label>
+            <textarea id="f-colunas" name="colunas" rows="12" class="w-full border rounded px-2 py-1 font-mono text-xs" data-testid="layout-colunas">{{ f.colunas }}</textarea></div>
+        <p class="text-xs text-gray-500" data-testid="catalogo-campos">Campos: {% for c in catalogo %}<code>{{ '{' ~ c ~ '}' }}</code>{{ ', ' if not loop.last }}{% endfor %}.
+            No modo agrupado valem só os do lote, os do critério, <code>{valor}</code>, <code>{documentos}</code> e <code>{quantidade}</code>.</p>
+        <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="layout-salvar">Gravar layout</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

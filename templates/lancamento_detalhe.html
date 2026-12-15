@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block content %}
+{# cadastros-nucleo R41: detalhe em MODO LEITURA (lancamento.visualizar) #}
+<div class="flex items-center mb-6">
+    <a href="{{ voltar }}" data-testid="voltar-consulta" class="text-gray-500 hover:text-gray-700">
+        <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+    </a>
+    <h2 class="text-2xl font-bold text-gray-800 ml-4" data-testid="titulo-visualizar">{{ 'Visualizar Lançamento' if l.ind_status == 'A' else 'Visualizar Lançamento Inativo' }}</h2>
+</div>
+<div class="bg-white p-6 rounded-lg shadow-md" data-testid="detalhe-lancamento">
+    <dl class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+        <div><dt class="text-gray-500">Data</dt><dd>{{ l.dat_lancamento.strftime('%d/%m/%Y') }}</dd></div>
+        <div><dt class="text-gray-500">Situação</dt><dd data-testid="detalhe-situacao">{{ 'Ativo' if l.ind_status == 'A' else 'Inativo' }}</dd></div>
+        <div><dt class="text-gray-500">Qualificador</dt><dd>{{ l.qualificador.num_qualificador }} - {{ l.qualificador.dsc_qualificador }}</dd></div>
+        <div><dt class="text-gray-500">Valor</dt><dd>{{ l.valor_com_sinal|format_currency }}</dd></div>
+        <div><dt class="text-gray-500">Tipo</dt><dd>{{ l.tipo.dsc_tipo_lancamento }}</dd></div>
+        <div><dt class="text-gray-500">Origem</dt><dd data-testid="detalhe-origem">{{ l.origem.dsc_origem_lancamento }}</dd></div>
+        <div><dt class="text-gray-500">Conta</dt><dd>{% if l.conta %}{{ l.conta.cod_banco }} / {{ l.conta.num_agencia }} / {{ l.conta.num_conta }}{% else %}-{% endif %}</dd></div>
+        <div><dt class="text-gray-500">Fonte</dt><dd>{{ l.fonte_recurso.codigo_completo if l.fonte_recurso else 'sem fonte' }}</dd></div>
+        {% if l.dat_cancelamento %}
+        {# automacao R54: documento anulado na origem — marca, sem mudar o valor #}
+        <div><dt class="text-gray-500">Cancelado em</dt><dd data-testid="detalhe-cancelamento">{{ l.dat_cancelamento.strftime('%d/%m/%Y') }} (anulação {{ l.cod_documento_anulacao }})</dd></div>
+        {% endif %}
+        <div><dt class="text-gray-500">Incluído em</dt><dd>{{ l.dat_inclusao.strftime('%d/%m/%Y') if l.dat_inclusao else '-' }}</dd></div>
+        <div><dt class="text-gray-500">Alterado em</dt><dd>{{ l.dat_alteracao.strftime('%d/%m/%Y') if l.dat_alteracao else '-' }}</dd></div>
+    </dl>
+</div>
+{% endblock %}

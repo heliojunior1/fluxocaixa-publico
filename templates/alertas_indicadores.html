@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block content %}
+{# alertas R1–R3: catálogo de indicadores, valores informados e indicador do gestor #}
+<div class="space-y-6" data-testid="tela-indicadores-alerta">
+    <div class="flex items-center justify-between bg-white p-6 rounded-lg shadow-md border">
+        <div>
+            <h2 class="text-2xl font-semibold text-gray-800">Indicadores de alerta</h2>
+            <p class="text-sm text-gray-500">Calculados pelo sistema ou informados com data. Esfera do ente: <b data-testid="esfera-ente">{{ esfera }}</b> (define os limites sugeridos).</p>
+        </div>
+        <a href="/alertas" class="px-3 py-2 border rounded text-sm">Regras</a>
+    </div>
+    <div class="bg-white rounded-lg shadow-md border divide-y">
+        {% for item in indicadores %}{% set i = item.indicador %}
+        <div class="p-4 space-y-2" data-testid="indicador-{{ i.cod_indicador }}">
+            <div class="flex items-center justify-between">
+                <div>
+                    <span class="font-medium text-gray-800">{{ i.nom_indicador }}</span>
+                    <span class="ml-2 text-xs font-mono text-gray-500">{{ i.cod_indicador }}</span>
+                    <span class="ml-2 text-xs px-2 py-0.5 rounded {{ 'bg-sky-100 text-sky-800' if i.cod_origem_valor == 'C' else 'bg-amber-100 text-amber-800' }}">{{ 'Calculado' if i.cod_origem_valor == 'C' else 'Informado' }}</span>
+                    {% if i.ind_status != 'A' %}<span class="ml-2 text-xs px-2 py-0.5 rounded bg-gray-200">Inativo</span>{% endif %}
+                </div>
+                {% if i.ind_sistema == 'N' and i.ind_status == 'A' and tem_permissao(request, 'valor_indic.informar') %}
+                <form method="post" action="/alertas/indicadores/{{ i.seq_indicador_alerta }}/inativar">
+                    <button type="submit" class="text-xs px-2 py-1 border rounded text-red-700" data-testid="inativar-indicador-{{ i.cod_indicador }}">Inativar</button>
+                </form>
+                {% endif %}
+            </div>
+            {% if item.sugestao %}
+            <p class="text-xs text-gray-500" data-testid="sugestao-{{ i.cod_indicador }}">Sugestão: avisar quando for {{ item.sugestao.operador }} {{ item.sugestao.limite }} — {{ item.sugestao.texto_legal }}</p>
+            {% endif %}
+            {% if i.cod_origem_valor == 'I' %}
+            <div class="text-xs text-gray-600" data-testid="historico-{{ i.cod_indicador }}">
+                {% for v in item.historico %}<span class="mr-3">{{ v.data }}: {{ v.valor }}</span>{% else %}Sem valor informado.{% endfor %}
+            </div>
+            {% if i.ind_status == 'A' and tem_permissao(request, 'valor_indic.informar') %}
+            <form method="post" action="/alertas/indicadores/{{ i.seq_indicador_alerta }}/valor" class="flex gap-2 text-xs"
+                  data-testid="form-valor-{{ i.cod_indicador }}">
+                <input type="date" name="dat_referencia" class="border rounded px-2 py-1" required>
+                <input name="val_informado" placeholder="valor" class="border rounded px-2 py-1 w-28" required>
+                <button type="submit" class="px-2 py-1 border rounded">Informar</button>
+            </form>
+            {% endif %}
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% if tem_permissao(request, 'valor_indic.informar') %}
+    <form method="post" action="/alertas/indicadores" class="bg-white p-4 rounded-lg shadow-md border flex flex-wrap gap-2 items-end text-sm"
+          data-testid="form-novo-indicador">
+        <div><label for="f-nome-ind" class="block text-xs text-gray-600">Novo indicador</label>
+            <input id="f-nome-ind" name="nom_indicador" class="border rounded px-2 py-1" required></div>
+        <div><label for="f-cat-ind" class="block text-xs text-gray-600">Categoria</label>
+            <select id="f-cat-ind" name="cod_categoria" class="border rounded px-2 py-1">{% for c in categorias %}<option>{{ c }}</option>{% endfor %}</select></div>
+        <div><label for="f-un-ind" class="block text-xs text-gray-600">Unidade</label>
+            <select id="f-un-ind" name="cod_unidade" class="border rounded px-2 py-1">{% for u in unidades %}<option>{{ u }}</option>{% endfor %}</select></div>
+        <button type="submit" class="px-3 py-1.5 bg-primary-600 text-white rounded">Criar</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

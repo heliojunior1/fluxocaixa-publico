@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R32–R34: fila de documentos a pagar — um documento por linha #}
+<div class="space-y-4" data-testid="tela-fila-documentos">
+    <h2 class="text-2xl font-semibold text-gray-800">Programação financeira — fila de documentos a pagar</h2>
+    {% include '_abas_programacao.html' %}
+    {% if lote_edicao and selecionavel %}
+    <p class="bg-amber-50 border border-amber-300 text-amber-900 p-3 rounded text-sm" data-testid="faixa-incluindo">
+        Incluindo documentos no <a class="underline" href="/programacao-financeira/lotes/{{ lote_edicao.seq_lote_documento }}">lote {{ lote_edicao.seq_lote_documento }}</a>.
+        Marque os documentos e use "Incluir no lote".</p>
+    {% endif %}
+    {% if sem_posicao %}
+    <p class="bg-white p-4 rounded border text-gray-600" data-testid="sem-posicao">{{ mensagem_sem_posicao }}</p>
+    {% else %}
+    <p class="text-sm text-gray-500">Posição de <b data-testid="posicao">{{ resultado.posicao.strftime('%d/%m/%Y') }}</b>.
+        Um documento entra quando algum item casa com os filtros; o valor é a soma dos itens e a retenção, a do documento.</p>
+    <form method="get" action="/programacao-financeira/fila" class="bg-white p-4 rounded-lg shadow border grid grid-cols-1 md:grid-cols-4 gap-3 items-end text-sm" data-testid="filtros-fila">
+        {% if lote_edicao %}<input type="hidden" name="lote" value="{{ lote_edicao.seq_lote_documento }}">{% endif %}
+        <div><label for="f-posicao" class="block text-xs text-gray-600">Posição</label>
+            <input type="date" id="f-posicao" name="posicao" value="{{ resultado.posicao.isoformat() }}" class="w-full border rounded px-2 py-1" data-testid="filtro-posicao"></div>
+        <div><label for="f-emissao" class="block text-xs text-gray-600">Emissão até</label>
+            <input type="date" id="f-emissao" name="emissao_ate" value="{{ filtro.emissao_ate.isoformat() if filtro.emissao_ate else '' }}" class="w-full border rounded px-2 py-1" data-testid="filtro-emissao"></div>
+        <div><label for="f-prog-de" class="block text-xs text-gray-600">Programação de</label>
+            <input type="date" id="f-prog-de" name="programacao_de" value="{{ filtro.programacao_de.isoformat() if filtro.programacao_de else '' }}" class="w-full border rounded px-2 py-1" data-testid="filtro-programacao-de"></div>
+        <div><label for="f-prog-ate" class="block text-xs text-gray-600">Programação até</label>
+            <input type="date" id="f-prog-ate" name="programacao_ate" value="{{ filtro.programacao_ate.isoformat() if filtro.programacao_ate else '' }}" class="w-full border rounded px-2 py-1" data-testid="filtro-programacao-ate"></div>
+        <div><label for="f-situacao" class="block text-xs text-gray-600">Situação</label>
+            <select id="f-situacao" name="situacao" class="w-full border rounded px-2 py-1" data-testid="filtro-situacao">
+                <option value="">Todas</option>
+                {% for cod, nome in (('D', 'Disponível'), ('E', 'Erro — executada sem saldo, será reexecutada')) %}<option value="{{ cod }}" {{ 'selected' if filtro.situacao == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-orgao" class="block text-xs text-gray-600">Órgão</label>
+            <select id="f-orgao" name="orgao" multiple size="3" class="w-full border rounded px-2 py-1" data-testid="filtro-orgao">
+                {% for cod, rotulo in opcoes.orgaos %}<option value="{{ cod }}" {{ 'selected' if cod in filtro.orgaos }}>{{ rotulo }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-fonte" class="block text-xs text-gray-600">Fonte</label>
+            <select id="f-fonte" name="fonte" multiple size="3" class="w-full border rounded px-2 py-1" data-testid="filtro-fonte">
+                {% for f in opcoes.fontes %}<option value="{{ f }}" {{ 'selected' if f in filtro.fontes }}>{{ f }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-competencia" class="block text-xs text-gray-600">Competência</label>
+            <select id="f-competencia" name="competencia" multiple size="3" class="w-full border rounded px-2 py-1" data-testid="filtro-competencia">
+                {% for valor, rotulo in opcoes.competencias %}<option value="{{ valor }}" {{ 'selected' if valor in filtro.competencias }}>{{ rotulo }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-classe" class="block text-xs text-gray-600">Classe</label>
+            <select id="f-classe" name="classe" multiple size="3" class="w-full border rounded px-2 py-1" data-testid="filtro-classe">
+                {% for c in opcoes.classes %}<option value="{{ c }}" {{ 'selected' if c in filtro.classes }}>{{ c }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-natureza" class="block text-xs text-gray-600">Natureza (prefixo, com ou sem pontos)</label>
+            <input id="f-natureza" name="natureza" value="{{ filtro.natureza }}" class="w-full border rounded px-2 py-1" data-testid="filtro-natureza"></div>
+        <div><label for="f-credor" class="block text-xs text-gray-600">Credor (código exato)</label>
+            <input id="f-credor" name="credor" list="credores" value="{{ filtro.credor }}" class="w-full border rounded px-2 py-1" data-testid="filtro-credor">
+            <datalist id="credores">{% for cod, rotulo in opcoes.credores %}<option value="{{ cod }}">{{ rotulo }}</option>{% endfor %}</datalist></div>
+        <div><label for="f-documento" class="block text-xs text-gray-600">Documento (contém)</label>
+            <input id="f-documento" name="documento" value="{{ filtro.documento }}" class="w-full border rounded px-2 py-1" data-testid="filtro-documento"></div>
+        <div><label for="f-tipo" class="block text-xs text-gray-600">Tipo</label>
+            <select id="f-tipo" name="tipo" class="w-full border rounded px-2 py-1" data-testid="filtro-tipo">
+                <option value="">Todos</option>
+                {% for cod, nome in (('O', 'Obrigatória'), ('D', 'Discricionária')) %}<option value="{{ cod }}" {{ 'selected' if filtro.tipo == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div class="md:col-span-4 flex gap-2">
+            <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="filtrar-fila">Filtrar</button>
+            <a href="/programacao-financeira/fila?posicao={{ resultado.posicao.isoformat() }}{{ '&lote=%d' % lote_edicao.seq_lote_documento if lote_edicao else '' }}" class="px-3 py-2 border rounded" data-testid="limpar-fila">Limpar</a>
+        </div>
+    </form>
+    {% if selecionavel %}
+    {# desembolso R39: seleção guardada no navegador (selecao_fila.js), por usuário e posição #}
+    <div id="selecao-fila" class="sticky top-0 z-10 bg-white border rounded-lg shadow p-3 flex flex-wrap items-center gap-3 text-sm"
+         data-testid="barra-selecao" data-usuario="{{ usuario }}" data-posicao="{{ resultado.posicao.isoformat() }}"
+         data-modo="{{ 'lote-%d' % lote_edicao.seq_lote_documento if lote_edicao else 'novo' }}"
+         data-trava="/programacao-financeira/trava-lote{{ '?lote=%d' % lote_edicao.seq_lote_documento if lote_edicao else '' }}"
+         data-chaves="/programacao-financeira/fila/chaves?{% for k, v in consulta if k != 'lote' %}{{ k|urlencode }}={{ v|urlencode }}&{% endfor %}">
+        <span><b data-testid="selecao-quantidade">0</b> selecionado(s) — <b data-testid="selecao-total">R$ 0,00</b></span>
+        <button type="button" class="px-2 py-1 border rounded" data-acao="marcar-pagina" data-testid="marcar-pagina">Marcar a página</button>
+        <button type="button" class="px-2 py-1 border rounded" data-acao="desmarcar-pagina" data-testid="desmarcar-pagina">Desmarcar a página</button>
+        <button type="button" class="px-2 py-1 border rounded" data-acao="todas-filtradas" data-testid="selecionar-filtradas">Selecionar todas as filtradas</button>
+        <button type="button" class="px-2 py-1 border rounded" data-acao="limpar" data-testid="limpar-selecao">Limpar seleção</button>
+        <span class="text-red-700" data-testid="aviso-selecao" role="status"></span>
+        <span data-testid="trava-barra" class="text-xs" role="status"></span>
+        <form method="post" class="ml-auto" data-testid="form-selecao"
+              action="{{ '/programacao-financeira/lotes/%d/incluir' % lote_edicao.seq_lote_documento if lote_edicao else '/programacao-financeira/lotes/conferir' }}">
+            <input type="hidden" name="selecao" value="">
+            <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="{{ 'incluir-no-lote' if lote_edicao else 'conferir-lote' }}">{{ 'Incluir no lote' if lote_edicao else 'Conferir lote' }}</button>
+        </form>
+    </div>
+    {% endif %}
+    <p class="text-sm" data-testid="totais-fila"><b>{{ resultado.quantidade }}</b> documento(s) — total <b>{{ "R$ {:,.2f}".format(resultado.total).replace(",", "X").replace(".", ",").replace("X", ".") }}</b></p>
+    <div class="bg-white rounded-lg shadow border overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="lista-fila">
+            <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr>
+                <th class="p-2">{% if selecionavel %}<span class="sr-only">Seleção</span>{% endif %}</th><th class="p-2">Programação</th><th class="p-2">Órgão</th><th class="p-2">Documento</th><th class="p-2">Credor</th>
+                <th class="p-2">Emissão</th><th class="p-2">Classe</th><th class="p-2">Situação</th><th class="p-2 text-right">Valor</th><th class="p-2 text-right">Retenção</th></tr></thead>
+            <tbody>
+            {% for d in resultado.documentos %}
+            <tr class="border-t linha-doc" data-testid="doc-{{ d.cod_orgao }}-{{ d.cod_documento }}" data-orgao="{{ d.cod_orgao }}" data-documento="{{ d.cod_documento }}">
+                <td class="p-2">
+                    {% set vivo = vivos.get((d.cod_orgao, d.cod_documento)) %}
+                    {% if vivo %}<a class="text-xs text-primary-600 underline whitespace-nowrap" href="/programacao-financeira/lotes/{{ vivo }}" data-testid="lote-do-documento">Lote {{ vivo }}</a>
+                    {% if expirados is defined and expirados.get((d.cod_orgao, d.cod_documento)) %}<span class="block text-xs text-amber-700 whitespace-nowrap" data-testid="remessa-expirada">Remessa expirada · lote {{ vivo }}</span>{% endif %}
+                    {% elif selecionavel and selecionavel_doc(d) %}<input type="checkbox" class="sel-doc" aria-label="Selecionar {{ d.cod_documento }}"
+                        data-orgao="{{ d.cod_orgao }}" data-documento="{{ d.cod_documento }}" data-valor="{{ d.valor }}" data-tipo="{{ d.tipo }}" data-testid="selecionar-documento">{% endif %}
+                </td>
+                <td class="p-2">{{ d.programacao.strftime('%d/%m/%Y') if d.programacao.strftime is defined else d.programacao }}</td>
+                <td class="p-2">{{ d.cod_orgao }}</td>
+                <td class="p-2"><a class="text-primary-600 underline" href="/programacao-financeira/fila/documento?orgao={{ d.cod_orgao }}&amp;documento={{ d.cod_documento | urlencode | replace('/', '%2F') }}&amp;posicao={{ resultado.posicao.isoformat() }}">{{ d.cod_documento }}</a>{% if d.itens > 1 %} <span class="text-xs text-gray-500">({{ d.itens }} itens)</span>{% endif %}</td>
+                <td class="p-2">{{ d.cod_credor }}{% if d.nom_credor %} - {{ d.nom_credor }}{% endif %}</td>
+                <td class="p-2">{{ d.emissao.strftime('%d/%m/%Y') if d.emissao.strftime is defined else d.emissao }}</td>
+                <td class="p-2">{{ d.classe }} ({{ d.tipo }})</td>
+                <td class="p-2">{{ 'Disponível' if d.situacao == 'D' else 'Erro' }}</td>
+                <td class="p-2 text-right">{{ "{:,.2f}".format(d.valor).replace(",", "X").replace(".", ",").replace("X", ".") }}</td>
+                <td class="p-2 text-right">{{ "{:,.2f}".format(d.retencao).replace(",", "X").replace(".", ",").replace("X", ".") }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="10" class="p-4 text-gray-500" data-testid="fila-vazia">Nenhum documento na fila com os filtros informados.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if resultado.paginas > 1 %}
+    <div class="flex gap-2 text-sm" data-testid="paginacao-fila">
+        {% for p in range(1, resultado.paginas + 1) %}
+        <a href="?{% for k, v in consulta %}{{ k|urlencode }}={{ v|urlencode }}&{% endfor %}pagina={{ p }}" class="px-2 py-1 border rounded {{ 'bg-gray-200' if p == resultado.pagina }}">{{ p }}</a>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}{% if selecionavel %}<script src="{{ url_for('static', path='js/selecao_fila.js') }}"></script>{% endif %}{% endblock %}

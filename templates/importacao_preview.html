@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div class="flex items-center">
+        <a href="{{ retorno }}" class="text-gray-500 hover:text-gray-700">
+            <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+        </a>
+        <h2 class="text-2xl font-bold text-gray-800 ml-4">Pré-visualização da importação</h2>
+    </div>
+</div>
+
+<!-- Totais -->
+<div class="flex flex-wrap gap-4 mb-4">
+    <div class="bg-green-50 border border-green-200 rounded-lg px-4 py-2 text-sm text-green-800"
+         data-testid="preview-total-ok">{{ preview.total_ok }} ok</div>
+    <div class="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 text-sm text-amber-800"
+         data-testid="preview-total-aviso">{{ preview.total_aviso }} com aviso</div>
+    <div class="bg-red-50 border border-red-200 rounded-lg px-4 py-2 text-sm text-red-800"
+         data-testid="preview-total-erro">{{ preview.total_erro }} com erro</div>
+    <div class="ml-auto text-sm text-gray-500 self-center">Arquivo: {{ preview.arquivo }}</div>
+</div>
+
+{% set arquivos = preview.contexto.get('arquivos') if preview.contexto else None %}
+{% if arquivos %}
+{# importacao-arquivos R16: resumo por arquivo #}
+<div class="bg-white rounded-lg shadow-md overflow-x-auto mb-4">
+    <table class="min-w-full text-sm" data-testid="resumo-arquivos">
+        <thead class="bg-gray-50 text-left text-gray-600">
+            <tr><th class="px-4 py-2">Arquivo</th><th class="px-4 py-2">Formato</th><th class="px-4 py-2">Situação</th>
+                <th class="px-4 py-2 text-right">Válidas</th><th class="px-4 py-2 text-right">Com erro</th>
+                <th class="px-4 py-2 text-right">Soma das válidas</th><th class="px-4 py-2">Data de referência</th>
+                <th class="px-4 py-2 text-right">Puladas</th><th class="px-4 py-2">Motivo</th></tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            {% for a in arquivos %}
+            <tr data-testid="resumo-arquivo-{{ loop.index0 }}" class="{% if a.situacao == 'RECUSADO' %}bg-red-50{% endif %}">
+                <td class="px-4 py-2">{{ a.nome }}</td>
+                <td class="px-4 py-2">{{ a.formato or '—' }}</td>
+                <td class="px-4 py-2 font-medium" data-testid="resumo-arquivo-situacao-{{ loop.index0 }}">{{ 'Aceito' if a.situacao == 'ACEITO' else 'Recusado' }}</td>
+                <td class="px-4 py-2 text-right">{{ a.validas }}</td>
+                <td class="px-4 py-2 text-right">{{ a.com_erro }}</td>
+                <td class="px-4 py-2 text-right">{{ a.soma|float|format_currency }}</td>
+                <td class="px-4 py-2" data-testid="resumo-arquivo-data-{{ loop.index0 }}">{{ a.data_referencia[8:10] ~ '/' ~ a.data_referencia[5:7] ~ '/' ~ a.data_referencia[:4] if a.data_referencia else '' }}</td>
+                <td class="px-4 py-2 text-right" data-testid="resumo-arquivo-puladas-{{ loop.index0 }}" title="{{ (a.avisos or [])|join(' | ') }}">{{ a.puladas or 0 }}</td>
+                <td class="px-4 py-2 text-red-700" data-testid="resumo-arquivo-motivo-{{ loop.index0 }}">{{ a.motivo or '' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% set posicao = preview.contexto.get('posicao') if preview.contexto else None %}
+{% if posicao %}
+{# posição contábil por conta: o que a carga do dia fará #}
+<div class="bg-white rounded-lg shadow-md p-4 mb-4 text-sm grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="resumo-posicao">
+    <div data-testid="posicao-incluir">Incluir: {{ posicao.incluir }}</div>
+    <div data-testid="posicao-atualizar">Atualizar: {{ posicao.atualizar }}</div>
+    <div data-testid="posicao-reativar">Reativar: {{ posicao.reativar }}</div>
+    <div data-testid="posicao-inativar">Inativar: {{ posicao.inativar }}</div>
+    <div data-testid="posicao-com-erro">Com erro: {{ posicao.com_erro }}</div>
+</div>
+{% if posicao.inativar %}
+<p class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="aviso-inativar">
+    Atenção: {{ posicao.inativar }} posição(ões) da planilha deste dia não estão no arquivo e serão inativadas:
+    {{ posicao.chaves_a_inativar|join(', ') }}{% if posicao.inativar > posicao.chaves_a_inativar|length %} …{% endif %}</p>
+{% endif %}
+{% endif %}
+{% set resumo = preview.contexto.get('resumo') if preview.contexto else None %}
+{% if resumo %}
+{# importacao-arquivos R12 (lançamentos): totais em quantidade e valor #}
+<div class="bg-white rounded-lg shadow-md p-4 mb-4 text-sm grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="resumo-importacao">
+    <div data-testid="resumo-competencia">{{ resumo.validas + resumo.rejeitadas }} de {{ resumo.total_linhas }} linhas na competência
+        {% if resumo.fora_da_competencia %}({{ resumo.fora_da_competencia }} fora, ignoradas){% endif %}</div>
+    <div data-testid="resumo-validas">Válidas: {{ resumo.validas }} — {{ resumo.valor_validas|float|format_currency }}</div>
+    <div data-testid="resumo-rejeitadas">Rejeitadas: {{ resumo.rejeitadas }} — {{ resumo.valor_rejeitadas|float|format_currency }}{% if resumo.rejeitadas_sem_valor %} ({{ resumo.rejeitadas_sem_valor }} sem valor legível){% endif %}</div>
+    <div data-testid="resumo-substituidos">Serão Substituídos: {{ resumo.substituidos }}</div>
+</div>
+{% if resumo.rejeitadas and resumo.validas %}
+<p class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="aviso-rejeitadas">
+    Atenção: {{ resumo.rejeitadas }} linhas foram rejeitadas na competência. Você pode cancelar e corrigir o arquivo
+    ou importar somente as {{ resumo.validas }} linhas válidas.</p>
+{% endif %}
+{% endif %}
+
+<div class="bg-white rounded-lg shadow-md overflow-x-auto mb-4">
+    <table class="min-w-full text-sm">
+        <thead class="bg-gray-50 text-left text-gray-600">
+            <tr>
+                <th class="px-4 py-3 font-semibold">#</th>
+                <th class="px-4 py-3 font-semibold">Status</th>
+                {% for col in preview.colunas if col != 'Status' %}
+                <th class="px-4 py-3 font-semibold">{{ col }}</th>
+                {% endfor %}
+                <th class="px-4 py-3 font-semibold">Observação</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            {% for l in preview.linhas %}
+            <tr data-testid="preview-linha-{{ l.numero }}"
+                class="{% if l.status == 'erro' %}bg-red-50{% elif l.status == 'aviso' %}bg-amber-50{% endif %}">
+                <td class="px-4 py-2 text-gray-500">{{ l.numero }}</td>
+                <td class="px-4 py-2">
+                    {% if l.status == 'ok' %}<span class="text-green-700 font-medium">OK</span>
+                    {% elif l.status == 'aviso' %}<span class="text-amber-700 font-medium">Aviso</span>
+                    {% else %}<span class="text-red-700 font-medium">Erro</span>{% endif %}
+                </td>
+                {% for col in preview.colunas if col != 'Status' %}
+                <td class="px-4 py-2 text-gray-700">{{ l.dados.get('_exibe', {}).get(col, '') }}</td>
+                {% endfor %}
+                <td class="px-4 py-2 text-gray-600">{{ l.mensagem or '' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="flex justify-end gap-3">
+    <form action="{{ url_for('descartar_importacao', token=token) }}" method="POST">
+        <input type="hidden" name="tipo" value="{{ tipo }}">
+        <button type="submit" data-testid="preview-cancelar"
+            class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-5 rounded-lg">Cancelar</button>
+    </form>
+    <form action="{{ url_for('confirmar_importacao', token=token) }}" method="POST">
+        {% if resumo and resumo.rejeitadas %}
+        {# R13: com rejeitadas, só "importar somente as válidas" (confirmação explícita) #}
+        <input type="hidden" name="somente_validas" value="true">
+        {% endif %}
+        <button type="submit" data-testid="preview-confirmar"
+            {% if resumo and resumo.rejeitadas %}data-confirmar="Importar somente as {{ resumo.validas }} linhas válidas ({{ resumo.valor_validas }}) e ignorar as {{ resumo.rejeitadas }} rejeitadas ({{ resumo.valor_rejeitadas }})?"{% endif %}
+            {% if preview.total_ok + preview.total_aviso == 0 %}disabled{% endif %}
+            class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-5 rounded-lg disabled:opacity-50">
+            {% if resumo and resumo.rejeitadas %}Importar somente as válidas ({{ preview.total_ok + preview.total_aviso }}){% else %}Confirmar ({{ preview.total_ok + preview.total_aviso }}){% endif %}
+        </button>
+    </form>
+</div>
+{% endblock %}

@@ -1,0 +1,50 @@
+{# desembolso R41/R42: documentos por órgão › fonte com subtotais. Variáveis: grupos, editavel, seq_lote #}
+{% set tipos = {'O': 'Obrigatória', 'D': 'Discricionária'} %}
+<div class="bg-white rounded-lg shadow border overflow-x-auto">
+    <table class="min-w-full text-sm" data-testid="grupos-lote">
+        <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr>
+            <th class="p-2">Documento</th><th class="p-2">Programação</th><th class="p-2">Classe</th>
+            <th class="p-2 text-right">Valor</th><th class="p-2 text-right">Pago</th><th class="p-2 text-right">A pagar</th><th class="p-2">Situação</th>{% if editavel or anulavel %}<th class="p-2"></th>{% endif %}</tr></thead>
+        <tbody>
+        {% for orgao, nome, subtotal_orgao, fontes in grupos %}
+        <tr class="bg-gray-100 font-semibold" data-testid="grupo-orgao-{{ orgao }}"><td class="p-2" colspan="3">Órgão {{ orgao }}{% if nome %} - {{ nome }}{% endif %}</td>
+            <td class="p-2 text-right">{{ subtotal_orgao | reais }}</td><td></td><td></td><td></td>{% if editavel or anulavel %}<td></td>{% endif %}</tr>
+            {% for fonte, subtotal_fonte, docs in fontes %}
+            <tr class="bg-gray-50" data-testid="grupo-fonte-{{ orgao }}-{{ fonte }}"><td class="p-2 pl-6" colspan="3">Fonte {{ fonte or '—' }}</td>
+                <td class="p-2 text-right">{{ subtotal_fonte | reais }}</td><td></td><td></td><td></td>{% if editavel or anulavel %}<td></td>{% endif %}</tr>
+                {% for r in docs %}
+                <tr class="border-t" data-testid="lote-doc-{{ r.cod_orgao }}-{{ r.cod_documento }}">
+                    <td class="p-2 pl-10"><a class="text-primary-600 underline" href="/programacao-financeira/fila/documento?orgao={{ r.cod_orgao }}&amp;documento={{ r.cod_documento | urlencode | replace('/', '%2F') }}">{{ r.cod_documento }}</a>
+                        {% set faltam = (sem_rubrica or {}).get((r.cod_orgao, r.cod_documento)) %}{% if faltam %}<span class="ml-1 text-xs text-amber-700" data-testid="sem-rubrica">sem rubrica: {{ faltam | join(', ') }}</span>{% endif %}</td>
+                    <td class="p-2">{{ r.dat_programacao.strftime('%d/%m/%Y') }}</td>
+                    <td class="p-2">{{ r.dsc_classe_obrigacao }} ({{ tipos.get(r.cod_tipo_obrigacao, r.cod_tipo_obrigacao) }})</td>
+                    <td class="p-2 text-right">{{ r.val_documento | reais }}</td>
+                    <td class="p-2 text-right" data-testid="pago-documento">{{ (r.pago | reais) if r.pago is defined and r.pago is not none else '—' }}</td>
+                    <td class="p-2 text-right" data-testid="a-pagar-documento">{{ (r.a_pagar | reais) if r.a_pagar is defined and r.a_pagar is not none else '—' }}</td>
+                    <td class="p-2 text-xs" data-testid="situacao-documento">{{ {'S': 'Selecionado', 'L': 'Liberado', 'A': 'Anulado'}.get(r.cod_situacao, '') if r.cod_situacao is defined else '' }}</td>
+                    {% if anulavel %}<td class="p-2 text-right">{% if r.cod_situacao == 'L' %}
+                        <form method="post" action="/programacao-financeira/lotes/{{ seq_lote }}/anular-documento" class="inline-flex gap-1">
+                            <input type="hidden" name="orgao" value="{{ r.cod_orgao }}">
+                            <input type="hidden" name="documento" value="{{ r.cod_documento }}">
+                            <input name="justificativa" maxlength="500" placeholder="justificativa" class="border rounded px-1 text-xs w-32" data-testid="justificativa-documento">
+                            <button type="submit" class="text-red-600 text-xs" data-testid="anular-documento">Anular</button>
+                        </form>{% endif %}</td>{% endif %}
+                    {% if editavel %}<td class="p-2 text-right">
+                        <form method="post" action="/programacao-financeira/lotes/{{ seq_lote }}/retirar" class="inline">
+                            <input type="hidden" name="orgao" value="{{ r.cod_orgao }}">
+                            <input type="hidden" name="documento" value="{{ r.cod_documento }}">
+                            <button type="submit" class="text-red-600 text-xs" data-testid="retirar-documento">Retirar</button>
+                        </form></td>{% endif %}
+                </tr>
+                {% if r.pagamentos is defined and r.pagamentos %}
+                <tr class="text-xs text-gray-600" data-testid="pagamentos-{{ r.cod_orgao }}-{{ r.cod_documento }}"><td class="pl-14 pb-2" colspan="9">
+                    Pagamentos / devoluções:
+                    {% for p in r.pagamentos %}<span class="mr-3">{{ p.numero }} de {{ p.data.strftime('%d/%m/%Y') }} · {{ p.valor | reais }}{% if p.cancelado %} (cancelado em {{ p.cancelado.strftime('%d/%m/%Y') }}){% endif %}{% for dv in p.devolucoes %} · devolução {{ dv.cod_documento }} de {{ dv.dat_devolucao.strftime('%d/%m/%Y') }} {{ dv.val_devolucao | reais }}{% endfor %}</span>{% endfor %}
+                </td></tr>
+                {% endif %}
+                {% endfor %}
+            {% endfor %}
+        {% endfor %}
+        </tbody>
+    </table>
+</div>

@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block content %}
+{# alertas R18–R19: detalhe da ocorrência, reconhecer e histórico #}
+<div class="space-y-6" data-testid="tela-ocorrencia">
+    <div class="bg-white p-6 rounded-lg shadow-md border space-y-2">
+        <div class="flex items-center justify-between">
+            <h2 class="text-2xl font-semibold text-gray-800">{{ o.regra.nom_regra }}</h2>
+            <a href="/alertas/painel" class="px-3 py-2 border rounded text-sm">Voltar ao painel</a>
+        </div>
+        <div class="flex gap-2 text-xs">
+            <span class="px-2 py-0.5 rounded bg-gray-100" data-testid="ocorrencia-severidade">{{ severidades[o.num_severidade] }}</span>
+            <span class="px-2 py-0.5 rounded bg-gray-100" data-testid="ocorrencia-situacao">{{ situacoes[o.cod_situacao] }}</span>
+        </div>
+        <p class="text-gray-700" data-testid="ocorrencia-mensagem">{{ o.txt_mensagem }}</p>
+        <p class="text-sm text-gray-500" data-testid="ocorrencia-texto-regra">{{ texto_regra }}</p>
+        {% if o.regra.indicador.dsc_indicador %}<p class="text-sm text-gray-500">{{ o.regra.indicador.dsc_indicador }}</p>{% endif %}
+        {% if gerencial %}<p class="text-xs text-amber-700" data-testid="aviso-gerencial">{{ aviso_gerencial }}</p>{% endif %}
+        {% if calculo %}
+        <ul class="text-sm text-gray-600 list-disc pl-5" data-testid="ocorrencia-calculo">{% for linha in calculo %}<li>{{ linha }}</li>{% endfor %}</ul>
+        {% endif %}
+        <p class="text-xs text-gray-500">Destinatários: {{ destinatarios | join(', ') if destinatarios else 'nenhum (só no painel)' }}</p>
+    </div>
+    {% if o.cod_situacao == 'A' and tem_permissao(request, 'ocorr_alerta.reconhecer') %}
+    <form method="post" action="/alertas/ocorrencias/{{ o.seq_ocorrencia_alerta }}/reconhecer"
+          class="bg-white p-4 rounded-lg shadow-md border flex gap-2 items-end" data-testid="form-reconhecer">
+        <div class="flex-1"><label for="f-providencia" class="block text-xs text-gray-600">Providência</label>
+            <input id="f-providencia" name="providencia" maxlength="1000" class="w-full border rounded px-2 py-1" data-testid="providencia"></div>
+        <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded text-sm" data-testid="reconhecer">Reconhecer</button>
+    </form>
+    {% endif %}
+    <div class="bg-white p-4 rounded-lg shadow-md border">
+        <h3 class="font-semibold text-gray-800 mb-2">Histórico</h3>
+        <ol class="space-y-1 text-sm" data-testid="historico-ocorrencia">
+            {% for quando, tipo, texto in historico %}
+            <li data-tipo="{{ tipo }}"><span class="text-gray-500">{{ quando.strftime('%d/%m/%Y %H:%M') }}</span> — {{ texto }}</li>
+            {% endfor %}
+        </ol>
+    </div>
+</div>
+{% endblock %}

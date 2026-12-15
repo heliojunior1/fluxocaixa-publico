@@ -1,0 +1,278 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div class="flex items-center">
+        <a href="{{ url_for('index') }}" class="text-gray-500 hover:text-gray-700">
+            <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+        </a>
+        <h2 class="text-2xl font-bold text-gray-800 ml-4">Aplicações/Fundos</h2>
+    </div>
+    {% if tem_permissao(request, 'fundo.incluir') %}
+    <button id="novo-fundo-btn" data-testid="novo-fundo"
+        class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg flex items-center">
+        <i data-lucide="plus" class="w-5 h-5 mr-2"></i>
+        <span>Nova Aplicação</span>
+    </button>
+    {% endif %}
+</div>
+
+<!-- Filtros -->
+<form method="get" action="{{ url_for('fundos') }}" class="bg-white p-4 rounded-lg shadow-md mb-6 flex flex-wrap items-end gap-4">
+    <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">Código</label>
+        <input type="text" name="cod" value="{{ filtros.cod }}" class="border rounded px-2 py-1">
+    </div>
+    <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">Descrição</label>
+        <input type="text" name="dsc" value="{{ filtros.dsc }}" class="border rounded px-2 py-1">
+    </div>
+    <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">Status</label>
+        <select name="status" class="border rounded px-2 py-1">
+            <option value="">Todos</option>
+            <option value="ativo" {% if filtros.status == 'ativo' %}selected{% endif %}>Ativo</option>
+            <option value="inativo" {% if filtros.status == 'inativo' %}selected{% endif %}>Inativo</option>
+        </select>
+    </div>
+    <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-1">Tipo de instrumento</label>
+        <select name="tipo" data-testid="filtro-tipo-instrumento" class="border rounded px-2 py-1">
+            <option value="">Todos</option>
+            {% for t in tipos_instrumento %}
+            <option value="{{ t.seq }}" {% if filtros.tipo == t.seq %}selected{% endif %}>{{ t.sigla }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <label class="flex items-center gap-2 text-sm text-gray-700">
+        <input type="checkbox" name="pendente" value="true" data-testid="filtro-pendentes"
+            {% if filtros.pendente %}checked{% endif %}>
+        Pendentes de revisão
+    </label>
+    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">Filtrar</button>
+</form>
+
+<!-- Tabela -->
+<div class="bg-white rounded-lg shadow-md overflow-x-auto">
+    <table class="min-w-full text-sm">
+        <thead class="bg-gray-50 text-left text-gray-600">
+            <tr>
+                <th class="px-4 py-3 font-semibold">Código</th>
+                <th class="px-4 py-3 font-semibold">Descrição</th>
+                <th class="px-4 py-3 font-semibold">Tipo</th>
+                <th class="px-4 py-3 font-semibold">Origem</th>
+                <th class="px-4 py-3 font-semibold">Fonte de recursos</th>
+                <th class="px-4 py-3 font-semibold">Status</th>
+                <th class="px-4 py-3 font-semibold text-right">Ações</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            {% for f in fundos %}
+            <tr>
+                <td class="px-4 py-3 font-medium text-gray-800">{{ f.cod_fundo }}</td>
+                <td class="px-4 py-3 text-gray-700">
+                    {{ f.dsc_fundo }}
+                    {% if f.pendente %}
+                    <span class="ml-2 bg-amber-100 text-amber-800 text-xs font-semibold px-2 py-0.5 rounded-full"
+                        data-testid="badge-pendente-{{ f.cod_fundo }}">Pendente revisão</span>
+                    {% endif %}
+                </td>
+                <td class="px-4 py-3" data-testid="tipo-instrumento-{{ f.cod_fundo }}">
+                    <span class="font-mono text-gray-700">{{ f.tipo_instrumento }}</span>
+                    {% if not f.liquidez_imediata %}
+                    <span class="ml-1 bg-sky-100 text-sky-800 text-xs font-semibold px-2 py-0.5 rounded-full"
+                        data-testid="badge-carencia-{{ f.cod_fundo }}"
+                        title="Fora da disponibilidade operacional autorizativa{% if f.dat_vencimento %} — vencimento {{ f.dat_vencimento }}{% endif %}">com carência{% if f.dat_vencimento %} · {{ f.dat_vencimento }}{% endif %}</span>
+                    {% endif %}
+                </td>
+                <td class="px-4 py-3 text-gray-600">{{ f.origem }}</td>
+                <td class="px-4 py-3">
+                    {% if tem_permissao(request, 'fonte_recurso.manter') and f.ativo %}
+                    <form action="/fundos/{{ f.seq_fundo }}/classificar-fonte" method="POST"
+                        class="flex items-center gap-1" data-testid="classificar-fonte-{{ f.cod_fundo }}">
+                        <select name="seq_fonte_recurso"
+                            class="border rounded px-2 py-1 text-xs {% if not f.seq_fonte_recurso %}border-amber-400 bg-amber-50{% endif %}">
+                            <option value="">— sem fonte (pendente) —</option>
+                            {% for fonte in fontes_ativas %}
+                            <option value="{{ fonte.seq }}"
+                                {% if f.seq_fonte_recurso == fonte.seq %}selected{% endif %}>{{ fonte.rotulo }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="text-blue-600 hover:text-blue-800 p-1" title="Salvar fonte">
+                            <i data-lucide="save" class="w-4 h-4"></i>
+                        </button>
+                    </form>
+                    {% elif f.fonte %}
+                    <span class="font-mono text-gray-700">{{ f.fonte }}</span>
+                    {% else %}
+                    <span class="bg-amber-100 text-amber-800 text-xs font-semibold px-2 py-0.5 rounded-full"
+                        data-testid="badge-sem-fonte-{{ f.cod_fundo }}"
+                        title="Fundo sem fonte fica fora do disponível livre (conservador)">sem fonte — fora do livre</span>
+                    {% endif %}
+                    {% if tem_permissao(request, 'fonte_recurso.manter') and f.ativo and not f.seq_fonte_recurso %}
+                    <p class="text-[10px] text-amber-600 mt-0.5" data-testid="aviso-sem-fonte-{{ f.cod_fundo }}">pendente de classificação — fora do livre</p>
+                    {% endif %}
+                </td>
+                <td class="px-4 py-3">
+                    <span class="{% if f.ativo %}text-green-700{% else %}text-gray-400{% endif %}">
+                        {{ 'Ativo' if f.ativo else 'Inativo' }}
+                    </span>
+                </td>
+                <td class="px-4 py-3 text-right whitespace-nowrap">
+                    {% if f.pendente and f.ativo and tem_permissao(request, 'fundo.aprovar') %}
+                    <button type="button" data-testid="aprovar-fundo-{{ f.cod_fundo }}"
+                        data-chamar="abrirAprovacao" data-args="{{ [f.seq_fundo, f.dsc_fundo]|tojson|forceescape }}"
+                        class="text-green-600 hover:text-green-800 p-1" title="Aprovar">
+                        <i data-lucide="check-circle" class="w-4 h-4"></i>
+                    </button>
+                    {% endif %}
+                    {% if f.ativo and tem_permissao(request, 'fundo.alterar') %}
+                    <button type="button" data-testid="editar-fundo-{{ f.cod_fundo }}"
+                        data-chamar="abrirEdicao" data-args="{{ [f.seq_fundo, f.dsc_fundo, (f.seq_tipo_instrumento|string if f.seq_tipo_instrumento is not none else ''), 'S' if f.liquidez_imediata else 'N', (f.dat_vencimento|string if f.dat_vencimento is not none else '')]|tojson|forceescape }}"
+                        class="text-blue-600 hover:text-blue-800 p-1" title="Editar">
+                        <i data-lucide="edit-2" class="w-4 h-4"></i>
+                    </button>
+                    {% endif %}
+                    {% if not f.ativo and tem_permissao(request, 'fundo.reativar') %}
+                    <form action="/fundos/{{ f.seq_fundo }}/reativar" method="POST" class="inline-block">
+                        <button type="submit" data-testid="reativar-fundo-{{ f.cod_fundo }}"
+                            class="text-blue-600 hover:text-blue-800 p-1" title="Reativar">
+                            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                        </button>
+                    </form>
+                    {% endif %}
+                    {% if f.ativo and tem_permissao(request, 'fundo.excluir') %}
+                    <form action="/fundos/{{ f.seq_fundo }}/inativar" method="POST" class="inline-block"
+                        onsubmit="return confirm('Inativar este fundo?');">
+                        <button type="submit" data-testid="inativar-fundo-{{ f.cod_fundo }}"
+                            class="text-red-600 hover:text-red-800 p-1" title="Inativar">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">Nenhuma aplicação cadastrada</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- Modal cadastro/edição -->
+<div id="fundo-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 h-full w-full hidden z-50">
+    <div class="relative top-24 mx-auto p-6 border w-96 shadow-lg rounded-md bg-white">
+        <h3 class="text-lg font-bold text-gray-800 mb-4" id="fundo-modal-titulo">Novo Fundo</h3>
+        <form id="fundo-form" method="POST" data-testid="fundo-form">
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Código</label>
+                <input type="text" name="cod_fundo" id="fundo-cod" data-testid="fundo-cod"
+                    class="w-full border rounded px-3 py-2" minlength="4" maxlength="10">
+            </div>
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Descrição</label>
+                <input type="text" name="dsc_fundo" id="fundo-dsc" data-testid="fundo-dsc"
+                    class="w-full border rounded px-3 py-2" maxlength="120" required>
+            </div>
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Tipo de instrumento</label>
+                <select name="seq_tipo_instrumento" id="fundo-tipo" data-testid="fundo-tipo"
+                    class="w-full border rounded px-3 py-2">
+                    {% for t in tipos_instrumento %}
+                    <option value="{{ t.seq }}" {% if t.sigla == 'FUNDO' %}selected{% endif %}>{{ t.sigla }} — {{ t.dsc }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Liquidez imediata</label>
+                <select name="ind_liquidez_imediata" id="fundo-liquidez" data-testid="fundo-liquidez"
+                    class="w-full border rounded px-3 py-2">
+                    <option value="S">Sim — conta na disponibilidade operacional</option>
+                    <option value="N">Não — com carência, fora do "posso pagar amanhã"</option>
+                </select>
+            </div>
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Vencimento (opcional, informativo)</label>
+                <input type="date" name="dat_vencimento" id="fundo-venc" data-testid="fundo-venc"
+                    class="w-full border rounded px-3 py-2">
+            </div>
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="fecharModal('fundo-modal')"
+                    class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded">Cancelar</button>
+                <button type="submit" data-testid="fundo-salvar"
+                    class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">Salvar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal aprovação -->
+<div id="aprovar-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 h-full w-full hidden z-50">
+    <div class="relative top-24 mx-auto p-6 border w-96 shadow-lg rounded-md bg-white">
+        <h3 class="text-lg font-bold text-gray-800 mb-4">Aprovar Fundo</h3>
+        <form id="aprovar-form" method="POST" data-testid="aprovar-form">
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Descrição (opcional — ajuste na revisão)</label>
+                <input type="text" name="dsc_fundo" id="aprovar-dsc" data-testid="aprovar-dsc"
+                    class="w-full border rounded px-3 py-2" maxlength="120">
+            </div>
+            <div class="mb-4">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Tipo de instrumento (opcional — classifique na revisão)</label>
+                <select name="seq_tipo_instrumento" id="aprovar-tipo" data-testid="aprovar-tipo"
+                    class="w-full border rounded px-3 py-2">
+                    <option value="">manter o atual</option>
+                    {% for t in tipos_instrumento %}
+                    <option value="{{ t.seq }}">{{ t.sigla }} — {{ t.dsc }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="fecharModal('aprovar-modal')"
+                    class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded">Cancelar</button>
+                <button type="submit" data-testid="aprovar-confirmar"
+                    class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded">Aprovar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    function fecharModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    const tipoDefault = document.getElementById('fundo-tipo').value;
+
+    const novoBtn = document.getElementById('novo-fundo-btn');
+    if (novoBtn) {
+        novoBtn.addEventListener('click', () => {
+            document.getElementById('fundo-modal-titulo').textContent = 'Nova Aplicação';
+            document.getElementById('fundo-form').action = '/fundos/adicionar';
+            document.getElementById('fundo-cod').value = '';
+            document.getElementById('fundo-cod').disabled = false;
+            document.getElementById('fundo-dsc').value = '';
+            document.getElementById('fundo-tipo').value = tipoDefault;
+            document.getElementById('fundo-liquidez').value = 'S';
+            document.getElementById('fundo-venc').value = '';
+            document.getElementById('fundo-modal').classList.remove('hidden');
+        });
+    }
+
+    function abrirEdicao(seq, dsc, seqTipo, liquidez, venc) {
+        document.getElementById('fundo-modal-titulo').textContent = 'Editar Aplicação';
+        document.getElementById('fundo-form').action = '/fundos/' + seq + '/editar';
+        document.getElementById('fundo-cod').disabled = true;
+        document.getElementById('fundo-dsc').value = dsc;
+        document.getElementById('fundo-tipo').value = seqTipo || tipoDefault;
+        document.getElementById('fundo-liquidez').value = liquidez || 'S';
+        document.getElementById('fundo-venc').value = venc || '';
+        document.getElementById('fundo-modal').classList.remove('hidden');
+    }
+
+    function abrirAprovacao(seq, dsc) {
+        document.getElementById('aprovar-form').action = '/fundos/' + seq + '/aprovar';
+        document.getElementById('aprovar-dsc').value = dsc;
+        document.getElementById('aprovar-tipo').value = '';
+        document.getElementById('aprovar-modal').classList.remove('hidden');
+    }
+
+    if (window.lucide) lucide.createIcons();
+</script>
+{% endblock %}

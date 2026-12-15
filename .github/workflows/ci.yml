@@ -1,0 +1,54 @@
+# CI mínimo (infraestrutura-banco R11): lint + suíte pytest a cada push/PR.
+# O E2E Playwright fica fora — exige browser + servidor; roda local (ver e2e/).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Instalar dependências
+        run: pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: python -m ruff check src/fluxocaixa src/tests
+      - name: Testes (pytest + BDD)
+        run: PYTHONPATH=src python -m pytest src/tests/ -q
+
+  # Concorrência real em PostgreSQL (cadastros-nucleo R36): a suíte
+  # src/tests/postgres só é coletada com FLUXO_TEST_POSTGRES_URL e roda sozinha
+  # (o engine da aplicação nasce uma vez por processo). O banco é zerado.
+  postgresql:
+    runs-on: ubuntu-latest
+    # espera de trava sem fim não segura o runner
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: teste
+          POSTGRES_DB: fluxo_teste
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Instalar dependências
+        run: pip install -r requirements-dev.txt
+      - name: Testes de concorrência (PostgreSQL)
+        env:
+          FLUXO_TEST_POSTGRES_URL: postgresql+psycopg2://postgres:teste@localhost:5432/fluxo_teste
+        run: PYTHONPATH=src python -m pytest src/tests/postgres -q

@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R35: detalhe do documento — cabeçalho agregado e itens #}
+<div class="space-y-4" data-testid="tela-documento">
+    <h2 class="text-2xl font-semibold text-gray-800">Documento {{ d.cod_orgao }}/{{ d.cod_documento }}</h2>
+    {% include '_abas_programacao.html' %}
+    <div class="bg-white p-4 rounded-lg shadow border grid grid-cols-2 md:grid-cols-4 gap-2 text-sm" data-testid="cabecalho-documento">
+        <div><span class="text-gray-500">Posição</span><br>{{ d.posicao.strftime('%d/%m/%Y') }}</div>
+        <div><span class="text-gray-500">Credor</span><br>{{ d.cod_credor }}{% if d.nom_credor %} - {{ d.nom_credor }}{% endif %}</div>
+        <div><span class="text-gray-500">Emissão</span><br>{{ d.emissao.strftime('%d/%m/%Y') }}</div>
+        <div><span class="text-gray-500">Programação</span><br>{{ d.programacao.strftime('%d/%m/%Y') }}</div>
+        <div><span class="text-gray-500">Situação</span><br>{{ 'Disponível' if d.situacao == 'D' else 'Erro — executada sem saldo, será reexecutada' }}</div>
+        <div><span class="text-gray-500">Classe</span><br><span data-testid="classe-documento">{{ d.classe }} ({{ 'Obrigatória' if d.tipo == 'O' else 'Discricionária' }})</span></div>
+        <div><span class="text-gray-500">Valor</span><br><b data-testid="valor-documento">{{ "{:,.2f}".format(d.valor).replace(",", "X").replace(".", ",").replace("X", ".") }}</b></div>
+        <div><span class="text-gray-500">Retenção</span><br>{{ "{:,.2f}".format(d.retencao).replace(",", "X").replace(".", ",").replace("X", ".") }}</div>
+        {% if d.outra_conta %}<div class="col-span-2 text-amber-700" data-testid="aviso-outra-conta">Pagável por outra conta que não a conta única.</div>{% endif %}
+    </div>
+    <div class="bg-white rounded-lg shadow border overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="itens-documento">
+            <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr><th class="p-2">Fonte</th><th class="p-2">Natureza</th><th class="p-2">Complemento</th><th class="p-2">Descrição</th><th class="p-2 text-right">Valor</th><th class="p-2 text-right">Retenção</th></tr></thead>
+            <tbody>{% for i in d.itens %}<tr class="border-t"><td class="p-2">{{ i.fonte }}</td><td class="p-2">{{ i.natureza }}</td><td class="p-2">{{ i.complemento }}</td><td class="p-2">{{ i.descricao or '' }}</td>
+                <td class="p-2 text-right">{{ "{:,.2f}".format(i.valor).replace(",", "X").replace(".", ",").replace("X", ".") }}</td><td class="p-2 text-right">{{ "{:,.2f}".format(i.retencao).replace(",", "X").replace(".", ",").replace("X", ".") }}</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    {# desembolso R44: passagens do documento por lotes #}
+    <div class="bg-white rounded-lg shadow border p-4 text-sm" data-testid="passagens-lotes">
+        <h3 class="font-semibold text-gray-700 mb-2">Passagens por lotes</h3>
+        {% for p in passagens %}
+        <div data-testid="passagem-{{ p.lote }}"><a class="text-primary-600 underline" href="/programacao-financeira/lotes/{{ p.lote }}">Lote {{ p.lote }}</a> — {{ p.situacao }}{% if p.retirado %} (retirado){% endif %}, registrado em {{ p.registro.strftime('%d/%m/%Y') }}, {{ p.valor | reais }}</div>
+        {% else %}
+        <p class="text-gray-500" data-testid="sem-passagens">O documento não passou por nenhum lote.</p>
+        {% endfor %}
+    </div>
+    <a href="/programacao-financeira/fila?posicao={{ d.posicao.isoformat() }}" class="text-sm text-primary-600">Voltar à fila</a>
+</div>
+{% endblock %}

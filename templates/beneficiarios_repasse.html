@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R92–R93: beneficiários de repasse #}
+<div class="space-y-6" data-testid="tela-beneficiarios-repasse">
+    {% include '_abas_programacao.html' %}
+    <div class="bg-white p-6 rounded-lg shadow-md border">
+        <h2 class="text-2xl font-semibold text-gray-800">Beneficiários de repasse</h2>
+        <p class="text-sm text-gray-500">Quem recebe repasse mensal obrigatório: poderes e órgãos autônomos, câmara
+            municipal ou outros repasses. A rubrica de repasse é guardada pela identidade estável, que atravessa os
+            exercícios; com referência "dotação ÷ 12", o repasse é comparado com um doze avos da dotação atualizada da
+            rubrica. Um beneficiário ativo por órgão e por rubrica.</p>
+    </div>
+    {% if tem_permissao(request, 'beneficiario_repasse.manter') %}{% set e = edicao %}
+    <form method="post" action="{{ '/programacao-financeira/repasses/beneficiarios/%d/alterar' % e.seq_beneficiario_repasse if e else '/programacao-financeira/repasses/beneficiarios' }}"
+          class="bg-white p-4 rounded-lg shadow-md border grid grid-cols-1 md:grid-cols-3 gap-3 items-end text-sm" data-testid="form-beneficiario">
+        <div><label for="f-nome-ben" class="block text-xs text-gray-600">Nome</label>
+            <input id="f-nome-ben" name="nom_beneficiario" maxlength="100" value="{{ e.nom_beneficiario if e else '' }}" class="w-full border rounded px-2 py-1" data-testid="beneficiario-nome"></div>
+        <div><label for="f-orgao-ben" class="block text-xs text-gray-600">Órgão</label>
+            <select id="f-orgao-ben" name="cod_orgao" class="w-full border rounded px-2 py-1" data-testid="beneficiario-orgao">
+                <option value="">—</option>
+                {% for o in orgaos %}<option value="{{ o.cod_orgao }}" {{ 'selected' if e and e.cod_orgao == o.cod_orgao }}>{{ o.cod_orgao }} - {{ o.nom_orgao }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-rubrica-ben" class="block text-xs text-gray-600">Rubrica de repasse (código)</label>
+            <input id="f-rubrica-ben" name="num_rubrica" maxlength="60" value="{{ rubrica_edicao }}" class="w-full border rounded px-2 py-1" data-testid="beneficiario-rubrica"></div>
+        <div><label for="f-grupo-ben" class="block text-xs text-gray-600">Grupo</label>
+            <select id="f-grupo-ben" name="cod_grupo" class="w-full border rounded px-2 py-1" data-testid="beneficiario-grupo">
+                {% for codigo, nome in grupos.items() %}<option value="{{ codigo }}" {{ 'selected' if (e.cod_grupo if e else grupo_padrao) == codigo }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-ref-ben" class="block text-xs text-gray-600">Referência</label>
+            <select id="f-ref-ben" name="ind_referencia" class="w-full border rounded px-2 py-1" data-testid="beneficiario-referencia">
+                {% for codigo, nome in referencias.items() %}<option value="{{ codigo }}" {{ 'selected' if (e.ind_referencia if e else 'S') == codigo }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div class="flex gap-2">
+            <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="beneficiario-salvar">{{ 'Salvar alteração' if e else 'Incluir' }}</button>
+            {% if e %}<a href="/programacao-financeira/repasses/beneficiarios" class="px-3 py-2 border rounded">Cancelar</a>{% endif %}
+        </div>
+    </form>
+    {% endif %}
+    <form method="get" action="/programacao-financeira/repasses/beneficiarios" class="flex items-center gap-2 text-sm">
+        <label for="f-sit-ben" class="text-gray-700">Situação</label>
+        <select id="f-sit-ben" name="situacao" class="border rounded px-2 py-1" onchange="this.form.submit()">
+            {% for valor, nome in (('ativo', 'Ativos'), ('inativo', 'Inativos'), ('todos', 'Todos')) %}
+            <option value="{{ valor }}" {{ 'selected' if situacao == valor }}>{{ nome }}</option>{% endfor %}
+        </select>
+    </form>
+    <div class="bg-white rounded-lg shadow-md border overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="lista-beneficiarios">
+            <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr>
+                <th class="p-2">Beneficiário</th><th class="p-2">Órgão</th><th class="p-2">Rubrica</th><th class="p-2">Grupo</th><th class="p-2">Referência</th><th class="p-2">Situação</th><th class="p-2"></th></tr></thead>
+            <tbody>
+            {% for l in linhas %}{% set b = l.b %}
+            <tr class="border-t" data-testid="beneficiario-{{ b.seq_beneficiario_repasse }}">
+                <td class="p-2">{{ b.nom_beneficiario }}</td><td class="p-2">{{ b.cod_orgao }} - {{ l.nome_orgao }}</td>
+                <td class="p-2">{{ l.rubrica }}</td><td class="p-2">{{ l.grupo }}</td><td class="p-2">{{ l.referencia }}</td>
+                <td class="p-2">{{ 'Ativo' if b.ind_status == 'A' else 'Inativo' }}</td>
+                <td class="p-2 whitespace-nowrap">{% if b.ind_status == 'A' and tem_permissao(request, 'beneficiario_repasse.manter') %}
+                    <a class="text-primary-600 underline" href="/programacao-financeira/repasses/beneficiarios?editar={{ b.seq_beneficiario_repasse }}" data-testid="editar-{{ b.seq_beneficiario_repasse }}">Alterar</a>
+                    <form method="post" action="/programacao-financeira/repasses/beneficiarios/{{ b.seq_beneficiario_repasse }}/inativar" class="inline" onsubmit="return confirm('Inativar o beneficiário? Ele não volta: será preciso cadastrar de novo.');">
+                        <button type="submit" class="text-red-700 underline ml-2" data-testid="inativar-{{ b.seq_beneficiario_repasse }}">Inativar</button></form>{% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="p-4 text-gray-500" data-testid="beneficiarios-vazio">Nenhum beneficiário de repasse.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

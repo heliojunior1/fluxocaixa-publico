@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R30: regras de classificação obrigatória × discricionária dos documentos a pagar #}
+<div class="space-y-6" data-testid="tela-regras-obrigacao">
+    {% if tem_permissao(request, 'documento_pagar.consultar') %}{% include '_abas_programacao.html' %}{% endif %}
+    <div class="bg-white p-6 rounded-lg shadow-md border">
+        <h2 class="text-2xl font-semibold text-gray-800">Regras de classificação dos documentos a pagar</h2>
+        <p class="text-sm text-gray-500">Na importação da fila, vale a primeira regra ativa e vigente na data da posição,
+            pela ordem de avaliação. Campo vazio vale qualquer valor. A máscara da natureza usa dígitos e <code>_</code>
+            (qualquer dígito), comparados do início da natureza sem pontos: <code>____91</code> é o elemento 91,
+            <code>31</code> é o prefixo 31. Sem regra, o documento fica "não classificado" e é tratado como obrigatório.
+            Mudar uma regra não reescreve posições já gravadas.</p>
+    </div>
+    {% if tem_permissao(request, 'regra_obrigacao.manter') %}{% set r = edicao %}
+    <form method="post" action="{{ '/programacao-financeira/regras-obrigacao/%d/alterar' % r.seq_regra_classificacao if r else '/programacao-financeira/regras-obrigacao' }}"
+          class="bg-white p-4 rounded-lg shadow-md border grid grid-cols-1 md:grid-cols-4 gap-3 items-end" data-testid="form-regra-obrigacao">
+        <div class="md:col-span-2"><label for="f-dsc" class="block text-xs text-gray-600">Descrição</label>
+            <input id="f-dsc" name="dsc_regra" maxlength="300" value="{{ r.dsc_regra if r else '' }}" class="w-full border rounded px-2 py-1" data-testid="regra-dsc"></div>
+        <div><label for="f-tipo" class="block text-xs text-gray-600">Tipo</label>
+            <select id="f-tipo" name="cod_tipo_obrigacao" class="w-full border rounded px-2 py-1" data-testid="regra-tipo">
+                {% for cod, nome in tipos.items() %}<option value="{{ cod }}" {{ 'selected' if r and r.cod_tipo_obrigacao == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-classe" class="block text-xs text-gray-600">Classe</label>
+            <input id="f-classe" name="dsc_classe_obrigacao" maxlength="30" value="{{ r.dsc_classe_obrigacao if r else '' }}" class="w-full border rounded px-2 py-1" data-testid="regra-classe"></div>
+        <div><label for="f-mascara" class="block text-xs text-gray-600">Máscara da natureza</label>
+            <input id="f-mascara" name="txt_mascara_natureza" maxlength="20" value="{{ r.txt_mascara_natureza or '' if r else '' }}" class="w-full border rounded px-2 py-1" data-testid="regra-mascara"></div>
+        <div><label for="f-prioridade-classe" class="block text-xs text-gray-600">Classe de prioridade da origem</label>
+            <input id="f-prioridade-classe" name="cod_classe_prioridade" maxlength="20" value="{{ r.cod_classe_prioridade or '' if r else '' }}" class="w-full border rounded px-2 py-1"></div>
+        <div><label for="f-prioridade" class="block text-xs text-gray-600">Prioridade</label>
+            <input id="f-prioridade" name="num_prioridade" value="{{ r.num_prioridade if r else '0' }}" class="w-full border rounded px-2 py-1" data-testid="regra-prioridade"></div>
+        <div><label for="f-ordem" class="block text-xs text-gray-600">Ordem de avaliação</label>
+            <input id="f-ordem" name="num_ordem_avaliacao" value="{{ r.num_ordem_avaliacao if r else '10' }}" class="w-full border rounded px-2 py-1" data-testid="regra-ordem"></div>
+        <div><label for="f-inicio" class="block text-xs text-gray-600">Vigência a partir de</label>
+            <input type="date" id="f-inicio" name="dat_inicio_vigencia" value="{{ r.dat_inicio_vigencia.isoformat() if r else '' }}" class="w-full border rounded px-2 py-1" data-testid="regra-inicio"></div>
+        <div><label for="f-fim" class="block text-xs text-gray-600">até (opcional)</label>
+            <input type="date" id="f-fim" name="dat_fim_vigencia" value="{{ r.dat_fim_vigencia.isoformat() if r and r.dat_fim_vigencia else '' }}" class="w-full border rounded px-2 py-1"></div>
+        <div class="md:col-span-2 flex gap-2">
+            <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="regra-salvar">{{ 'Salvar alteração' if r else 'Incluir regra' }}</button>
+            {% if r %}<a href="/programacao-financeira/regras-obrigacao" class="px-3 py-2 border rounded">Cancelar</a>{% endif %}
+        </div>
+    </form>
+    {% endif %}
+    <form method="get" action="/programacao-financeira/regras-obrigacao" class="flex items-center gap-2 text-sm">
+        <label for="f-situacao" class="text-gray-700">Situação</label>
+        <select id="f-situacao" name="situacao" class="border rounded px-2 py-1" onchange="this.form.submit()">
+            {% for valor, nome in (('ativo', 'Ativas'), ('inativo', 'Inativas'), ('todos', 'Todas')) %}
+            <option value="{{ valor }}" {{ 'selected' if situacao == valor }}>{{ nome }}</option>{% endfor %}
+        </select>
+    </form>
+    <div class="bg-white rounded-lg shadow-md border overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="lista-regras-obrigacao">
+            <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr>
+                <th class="p-2">Ordem</th><th class="p-2">Descrição</th><th class="p-2">Máscara</th><th class="p-2">Classe de prioridade</th>
+                <th class="p-2">Tipo</th><th class="p-2">Classe</th><th class="p-2">Prioridade</th><th class="p-2">Vigência</th><th class="p-2"></th></tr></thead>
+            <tbody>
+            {% for g in regras %}
+            <tr class="border-t" data-testid="regra-obrigacao-{{ g.seq_regra_classificacao }}">
+                <td class="p-2">{{ g.num_ordem_avaliacao }}</td><td class="p-2">{{ g.dsc_regra }}{% if g.ind_status != 'A' %} <span class="text-xs text-gray-500">(inativa)</span>{% endif %}</td>
+                <td class="p-2">{{ g.txt_mascara_natureza or 'qualquer' }}</td><td class="p-2">{{ g.cod_classe_prioridade or 'qualquer' }}</td>
+                <td class="p-2">{{ tipos[g.cod_tipo_obrigacao] }}</td><td class="p-2">{{ g.dsc_classe_obrigacao }}</td><td class="p-2">{{ g.num_prioridade }}</td>
+                <td class="p-2">{{ g.dat_inicio_vigencia.strftime('%d/%m/%Y') }} a {{ g.dat_fim_vigencia.strftime('%d/%m/%Y') if g.dat_fim_vigencia else 'em aberto' }}</td>
+                <td class="p-2 whitespace-nowrap">
+                    {% if g.ind_status == 'A' and tem_permissao(request, 'regra_obrigacao.manter') %}
+                    <a href="/programacao-financeira/regras-obrigacao?editar={{ g.seq_regra_classificacao }}" class="px-2 py-1 border rounded" data-testid="editar-regra-obrigacao-{{ g.seq_regra_classificacao }}">Editar</a>
+                    <form method="post" action="/programacao-financeira/regras-obrigacao/{{ g.seq_regra_classificacao }}/inativar" class="inline">
+                        <button type="submit" class="px-2 py-1 border rounded text-red-700" data-testid="inativar-regra-obrigacao-{{ g.seq_regra_classificacao }}">Inativar</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="9" class="p-4 text-gray-500" data-testid="sem-regras-obrigacao">Nenhuma regra nesta situação.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

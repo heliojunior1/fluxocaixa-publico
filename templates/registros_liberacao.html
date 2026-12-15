@@ -1,0 +1,55 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R89–R91: registros de liberação da origem — duplicidades, sem remessa e desconsiderados #}
+{% set pode = tem_permissao(request, 'liberacao_origem.desconsiderar') %}
+<div class="space-y-4" data-testid="tela-registros-liberacao">
+    <h2 class="text-2xl font-semibold text-gray-800">Registros de liberação da origem — {{ r.ano }}</h2>
+    {% include '_abas_programacao.html' %}
+    <form method="get" action="/programacao-financeira/analise/registros" class="flex items-end gap-2 text-sm">
+        <div><label for="f-ano-registros" class="block text-xs text-gray-600">Exercício</label>
+            <input id="f-ano-registros" name="ano" value="{{ r.ano }}" maxlength="4" class="border rounded px-2 py-1 w-24" data-testid="registros-ano"></div>
+        <button type="submit" class="px-3 py-2 border rounded">Consultar</button>
+        <a class="underline text-primary-600" href="/programacao-financeira/analise">Voltar à análise</a>
+    </form>
+
+    <div class="bg-white p-4 rounded-lg shadow border text-sm overflow-x-auto" data-testid="lista-duplicidades">
+        <h3 class="font-semibold text-gray-800">Candidatos a duplicidade — mesmo documento com mais de um registro na mesma fonte e classe (campo não informado casa com qualquer)</h3>
+        {% if r.duplicidades %}
+        <table class="min-w-full mt-1"><thead class="text-left text-xs text-gray-600"><tr><th class="p-1">Documento</th><th class="p-1">Registros</th><th class="p-1 text-right">Quantidade</th><th class="p-1 text-right">Valor total</th><th class="p-1">Mesmo valor</th><th class="p-1">Liberado pelo módulo</th></tr></thead>
+        <tbody>{% for d in r.duplicidades %}<tr class="border-t" data-testid="duplicidade-{{ d.cod_orgao }}-{{ d.cod_documento }}">
+            <td class="p-1">{{ d.cod_orgao }}/{{ d.cod_documento }}</td>
+            <td class="p-1">{% for x in d.registros %}<span class="block">{{ x.cod_registro }} · {{ x.dat_registro.strftime('%d/%m/%Y') }} · {{ x.val_registro | reais }} · fonte {{ x.cod_fonte or '—' }} · classe {{ x.cod_classe_prioridade or '—' }} · {% if x.seq_remessa_lote_linha %}remessa do lote {{ r.lotes.get(x.seq_remessa_lote_linha) }}{% else %}sem remessa{% endif %}</span>{% endfor %}</td>
+            <td class="p-1 text-right">{{ d.quantidade }}</td><td class="p-1 text-right">{{ d.total | reais }}</td>
+            <td class="p-1">{{ 'sim' if d.mesmo_valor else 'não' }}</td><td class="p-1">{{ 'sim' if d.pelo_modulo else 'não' }}</td></tr>{% endfor %}</tbody></table>
+        {% else %}<p class="text-gray-500" data-testid="sem-duplicidades">Nenhum documento com mais de um registro no exercício.</p>{% endif %}
+    </div>
+
+    <div class="bg-white p-4 rounded-lg shadow border text-sm overflow-x-auto" data-testid="lista-sem-remessa">
+        <h3 class="font-semibold text-gray-800">Registros sem remessa — barram a aprovação do documento</h3>
+        {% if r.sem_remessa %}
+        <table class="min-w-full mt-1"><thead class="text-left text-xs text-gray-600"><tr><th class="p-1">Documento</th><th class="p-1">Registro</th><th class="p-1">Data</th><th class="p-1 text-right">Valor</th><th class="p-1">Fonte</th><th class="p-1">Classe</th><th class="p-1"></th></tr></thead>
+        <tbody>{% for x in r.sem_remessa %}<tr class="border-t" data-testid="sem-remessa-{{ x.seq_liberacao_origem }}">
+            <td class="p-1">{{ x.cod_orgao }}/{{ x.cod_documento }}</td><td class="p-1">{{ x.cod_registro }}</td><td class="p-1">{{ x.dat_registro.strftime('%d/%m/%Y') }}</td>
+            <td class="p-1 text-right">{{ x.val_registro | reais }}</td><td class="p-1">{{ x.cod_fonte or '—' }}</td><td class="p-1">{{ x.cod_classe_prioridade or '—' }}</td>
+            <td class="p-1">{% if pode %}<form method="post" action="/programacao-financeira/analise/registros/{{ x.seq_liberacao_origem }}/desconsiderar" class="flex gap-1"
+                  onsubmit="return confirm(this.dataset.confirmacao);" data-confirmacao="Desconsiderar o registro {{ x.cod_registro }} do documento {{ x.cod_orgao }}/{{ x.cod_documento }}? Ele deixa de impedir a aprovação e de contar como duplicidade. Confira antes no sistema contábil se a liberação foi mesmo estornada.">
+                <input type="hidden" name="ano" value="{{ r.ano }}">
+                <label class="sr-only" for="j-{{ x.seq_liberacao_origem }}">Justificativa</label>
+                <input id="j-{{ x.seq_liberacao_origem }}" name="justificativa" maxlength="500" placeholder="Justificativa" class="border rounded px-2 py-1" data-testid="justificativa-{{ x.seq_liberacao_origem }}">
+                <button type="submit" class="px-2 py-1 border rounded" data-testid="desconsiderar-{{ x.seq_liberacao_origem }}">Desconsiderar registro</button>
+            </form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+        {% else %}<p class="text-gray-500" data-testid="sem-registros-sem-remessa">Nenhum registro sem remessa no exercício.</p>{% endif %}
+    </div>
+
+    <details class="bg-white p-4 rounded-lg shadow border text-sm" data-testid="lista-desconsiderados">
+        <summary class="cursor-pointer font-semibold text-gray-800">Registros desconsiderados ({{ r.desconsiderados | length }})</summary>
+        <table class="min-w-full mt-1"><thead class="text-left text-xs text-gray-600"><tr><th class="p-1">Documento</th><th class="p-1">Registro</th><th class="p-1">Desconsiderado</th><th class="p-1"></th></tr></thead><tbody>{% for x in r.desconsiderados %}<tr class="border-t" data-testid="desconsiderado-{{ x.seq_liberacao_origem }}">
+            <td class="p-1">{{ x.cod_orgao }}/{{ x.cod_documento }}</td><td class="p-1">{{ x.cod_registro }} · {{ x.val_registro | reais }}</td>
+            <td class="p-1">{{ x.dat_desconsiderado.strftime('%d/%m/%Y') if x.dat_desconsiderado else '' }} · {{ r.pessoas.get(x.cod_pessoa_desconsiderado, '') }} · {{ x.dsc_justificativa_desconsiderado or '' }}</td>
+            <td class="p-1">{% if pode %}<form method="post" action="/programacao-financeira/analise/registros/{{ x.seq_liberacao_origem }}/considerar">
+                <input type="hidden" name="ano" value="{{ r.ano }}">
+                <button type="submit" class="px-2 py-1 border rounded" data-testid="considerar-{{ x.seq_liberacao_origem }}">Voltar a considerar</button></form>{% endif %}</td></tr>
+        {% else %}<tr><td class="p-1 text-gray-500">Nenhum registro desconsiderado.</td></tr>{% endfor %}</tbody></table>
+    </details>
+</div>
+{% endblock %}

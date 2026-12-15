@@ -1,0 +1,294 @@
+{% extends 'base.html' %}
+{% block content %}
+{% set base_url = url_for('relatorio_saldos_diarios') %}
+{% set q = consulta | urlencode %}
+<div class="flex items-center justify-between mb-6">
+  <div class="flex items-center">
+    <a href="{{ url_for('relatorios') }}" class="text-gray-500 hover:text-gray-700">
+      <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+    </a>
+    <h2 class="text-xl font-semibold text-gray-700 ml-4">Relatório de Saldos Diários por Conta</h2>
+  </div>
+  <div class="inline-flex rounded-lg border border-gray-300 overflow-hidden" data-testid="toggle-visao">
+    <a href="{{ base_url }}?visao=agregado{% if q %}&{{ q }}{% endif %}"
+      class="px-4 py-2 text-sm font-medium {% if visao != 'fundo' %}bg-blue-600 text-white{% else %}bg-white text-gray-700{% endif %}"
+      data-testid="visao-agregado">Agregado por conta</a>
+    <a href="{{ base_url }}?visao=fundo{% if q %}&{{ q }}{% endif %}"
+      class="px-4 py-2 text-sm font-medium {% if visao == 'fundo' %}bg-blue-600 text-white{% else %}bg-white text-gray-700{% endif %}"
+      data-testid="visao-fundo">Detalhado por fundo</a>
+  </div>
+</div>
+
+<form method="GET" class="bg-white p-4 rounded-lg shadow-sm mb-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-end"
+  data-testid="form-filtros">
+  <input type="hidden" name="visao" value="{{ visao }}">
+  <div>
+    <label class="block text-sm text-gray-600" for="data_inicio">Data inicial</label>
+    <input type="date" id="data_inicio" name="data_inicio" data-testid="filtro-data-inicio"
+      value="{{ filtro.data_inicio.isoformat() if filtro.data_inicio else '' }}"
+      class="form-input w-full rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="data_fim">Data final</label>
+    <input type="date" id="data_fim" name="data_fim" data-testid="filtro-data-fim"
+      value="{{ filtro.data_fim.isoformat() if filtro.data_fim else '' }}"
+      class="form-input w-full rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="seq_conta">Conta</label>
+    <select id="seq_conta" name="seq_conta" data-testid="filtro-conta" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      <option value="">Todas</option>
+      {% for conta in contas_disponiveis %}
+      <option value="{{ conta.seq_conta }}" {% if conta.seq_conta == filtro.seq_conta %}selected{% endif %}>
+        {{ conta.cod_banco }}/{{ conta.num_agencia }}/{{ conta.num_conta }}{% if conta.ind_status != 'A' %} (inativa){% endif %}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="origem">Origem</label>
+    <select id="origem" name="origem" data-testid="filtro-origem" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      <option value="">Todas</option>
+      {% for valor, rotulo in opcoes_origem %}
+      <option value="{{ valor }}" {% if valor == filtro.origem %}selected{% endif %}>{{ rotulo }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="banco">Bancos</label>
+    <select id="banco" name="banco" multiple size="3" data-testid="filtro-banco" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      {% for codigo, rotulo in opcoes_banco %}
+      <option value="{{ codigo }}" {% if codigo in filtro.bancos %}selected{% endif %}>{{ rotulo }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="tipo_conta">Tipos de conta</label>
+    <select id="tipo_conta" name="tipo_conta" multiple size="3" data-testid="filtro-tipo-conta" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      {% for t in tipos_conta %}
+      <option value="{{ t.seq_tipo_conta }}" {% if t.seq_tipo_conta|string in filtro.tipos_conta %}selected{% endif %}>{{ t.txt_sigla }}</option>
+      {% endfor %}
+      <option value="sem" {% if 'sem' in filtro.tipos_conta %}selected{% endif %}>Não classificada</option>
+    </select>
+  </div>
+  {% if visao == 'fundo' %}
+  <div>
+    <label class="block text-sm text-gray-600" for="seq_fundo">Fundo</label>
+    <select id="seq_fundo" name="seq_fundo" data-testid="filtro-fundo" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      <option value="">Todos</option>
+      {% for fundo in fundos_disponiveis %}
+      <option value="{{ fundo.seq_fundo }}" {% if fundo.seq_fundo == filtro.seq_fundo %}selected{% endif %}>{{ fundo.cod_fundo }} — {{ fundo.dsc_fundo }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="tipo">Tipo de instrumento</label>
+    <select id="tipo" name="tipo" data-testid="filtro-tipo-instrumento" class="w-full rounded-md border-gray-300 shadow-sm text-sm">
+      <option value="">Todos</option>
+      {% for t in tipos_instrumento %}
+      <option value="{{ t.seq_tipo_instrumento }}" {% if t.seq_tipo_instrumento == filtro.seq_tipo_instrumento %}selected{% endif %}>{{ t.txt_sigla }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <div>
+    <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">Filtrar</button>
+  </div>
+</form>
+
+{% if erro %}
+<div class="bg-red-50 border-l-4 border-red-400 p-4 mb-4 text-sm text-red-700" data-testid="erro-filtro">{{ erro }}</div>
+{% endif %}
+
+<div class="bg-blue-50 border-l-4 border-blue-400 p-4 mb-4">
+  <ul class="text-sm text-blue-600 list-disc ml-4">
+    <li><strong>Saldo inicial:</strong> último saldo anterior do mesmo fundo, de qualquer data; "-" no primeiro dia da série (o rendimento desse dia fica fora do total)</li>
+    <li><strong>Rendimento:</strong> Saldo - Saldo Inicial - Aplicações + Resgates</li>
+    <li><strong>Totais:</strong> saldo inicial da primeira posição e saldo da última posição de cada {% if visao == 'fundo' %}fundo{% else %}conta{% endif %} no período; aplicações, resgates e rendimento somados</li>
+    {% if visao != 'fundo' %}
+    <li><strong>Divergência:</strong> saldo registrado do dia seguinte − (saldo inicial + entradas − saídas dos lançamentos); não calculada com filtro de origem</li>
+    {% endif %}
+  </ul>
+</div>
+
+{% if dados %}
+<div class="bg-white p-4 rounded-lg shadow-sm mb-4">
+  <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+    <div class="border rounded-md p-3">
+      <div class="text-xs text-gray-600 font-medium">Σ SALDO INICIAL <span class="font-normal">(primeira posição)</span></div>
+      <div class="text-right text-gray-700 font-semibold" data-testid="total-saldo-inicial">{{ dados.totais.saldo_inicial | format_currency }}</div>
+    </div>
+    <div class="border rounded-md p-3">
+      <div class="text-xs text-gray-600 font-medium">Σ APLICAÇÕES</div>
+      <div class="text-right text-gray-700 font-semibold" data-testid="total-aplicacoes">{{ dados.totais.aplicacoes | format_currency }}</div>
+    </div>
+    <div class="border rounded-md p-3">
+      <div class="text-xs text-gray-600 font-medium">Σ RESGATES</div>
+      <div class="text-right text-gray-700 font-semibold" data-testid="total-resgates">{{ dados.totais.resgates | format_currency }}</div>
+    </div>
+    <div class="border rounded-md p-3">
+      <div class="text-xs text-gray-600 font-medium">Σ RENDIMENTO</div>
+      <div class="text-right text-emerald-600 font-semibold" data-testid="total-rendimento">{{ dados.totais.rendimento | format_currency }}</div>
+    </div>
+    <div class="border rounded-md p-3">
+      <div class="text-xs text-gray-600 font-medium">Σ SALDO <span class="font-normal">(última posição)</span></div>
+      <div class="text-right text-blue-600 font-semibold" data-testid="total-saldo">{{ dados.totais.saldo | format_currency }}</div>
+    </div>
+  </div>
+</div>
+
+{% macro valor_ou_traco(v, titulo='') -%}
+{% if v is not none %}{{ v | format_currency }}{% else %}<span class="text-gray-400" title="{{ titulo }}">-</span>{% endif %}
+{%- endmacro %}
+
+<div class="bg-white p-4 rounded-lg shadow-sm overflow-x-auto">
+  {% if visao == 'fundo' %}
+  <table class="min-w-full text-sm" data-testid="tabela-fundo">
+    <thead class="bg-gray-50">
+      <tr>
+        <th class="p-2 text-left">Data</th>
+        <th class="p-2 text-left">Conta</th>
+        <th class="p-2 text-left">Tipo</th>
+        <th class="p-2 text-left">Fundo</th>
+        <th class="p-2 text-right">Saldo Inicial</th>
+        <th class="p-2 text-right">Aplicações</th>
+        <th class="p-2 text-right">Resgates</th>
+        <th class="p-2 text-right" title="Saldo - Saldo Inicial - Aplicações + Resgates">Rendimento</th>
+        <th class="p-2 text-right">Saldo</th>
+        <th class="p-2 text-left">Origem</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in dados.linhas %}
+      <tr class="border-b" data-testid="linha-fundo-{{ r.fundo.cod_fundo }}-{{ r.data.isoformat() }}">
+        <td class="p-2 whitespace-nowrap">{{ r.data.strftime('%d/%m/%Y') }}</td>
+        <td class="p-2">{{ r.conta.cod_banco }}/{{ r.conta.num_agencia }}/{{ r.conta.num_conta }}</td>
+        <td class="p-2">
+          <span class="font-mono text-gray-700">{{ r.tipo_instrumento }}</span>
+          {% if not r.liquidez_imediata %}
+          <span class="ml-1 bg-sky-100 text-sky-800 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+            title="Fora da disponibilidade operacional autorizativa">com carência</span>
+          {% endif %}
+        </td>
+        <td class="p-2">{{ r.fundo.cod_fundo }} — {{ r.fundo.dsc_fundo }}</td>
+        <td class="p-2 text-right">{{ valor_ou_traco(r.saldo_inicial, 'Primeiro dia da série') }}</td>
+        <td class="p-2 text-right">{{ r.aplicacoes | format_currency }}</td>
+        <td class="p-2 text-right">{{ r.resgates | format_currency }}</td>
+        <td class="p-2 text-right {% if r.rendimento is not none and r.rendimento < 0 %}text-red-600{% else %}text-emerald-600{% endif %}">
+          {{ valor_ou_traco(r.rendimento, 'Primeiro dia da série') }}</td>
+        <td class="p-2 text-right font-semibold">{{ r.saldo | format_currency }}</td>
+        <td class="p-2 text-gray-600">{{ r.origem or '' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="p-4 text-center text-gray-400" data-testid="tabela-vazia">Nenhum saldo encontrado no intervalo informado.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <table class="min-w-full text-sm" data-testid="tabela-agregado">
+    <thead class="bg-gray-50">
+      <tr>
+        <th class="p-2 text-left">Data</th>
+        <th class="p-2 text-left">Banco/Agência/Conta</th>
+        <th class="p-2 text-right">Saldo Inicial</th>
+        <th class="p-2 text-right">Aplicações</th>
+        <th class="p-2 text-right">Resgates</th>
+        <th class="p-2 text-right" title="Saldo - Saldo Inicial - Aplicações + Resgates">Rendimento</th>
+        <th class="p-2 text-right">Saldo</th>
+        <th class="p-2 text-left">Origem</th>
+        <th class="p-2 text-right">Entradas</th>
+        <th class="p-2 text-right">Saídas</th>
+        <th class="p-2 text-right">Saldo Final Calc.</th>
+        <th class="p-2 text-right">Divergência</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in dados.linhas %}
+      <tr class="border-b" data-testid="linha-conta-{{ r.conta.cod_banco }}-{{ r.conta.num_conta }}-{{ r.data.isoformat() }}">
+        <td class="p-2 whitespace-nowrap">{{ r.data.strftime('%d/%m/%Y') }}</td>
+        <td class="p-2">
+          {{ r.conta.cod_banco }} / {{ r.conta.num_agencia }} / {{ r.conta.num_conta }}
+          {% if r.conta.dsc_conta %}<div class="text-xs text-gray-500">{{ r.conta.dsc_conta }}</div>{% endif %}
+        </td>
+        <td class="p-2 text-right">{{ valor_ou_traco(r.saldo_inicial, 'Primeiro dia da série') }}</td>
+        <td class="p-2 text-right">{{ r.aplicacoes | format_currency }}</td>
+        <td class="p-2 text-right">{{ r.resgates | format_currency }}</td>
+        <td class="p-2 text-right {% if r.rendimento is not none and r.rendimento < 0 %}text-red-600{% else %}text-emerald-600{% endif %}">
+          {{ valor_ou_traco(r.rendimento, 'Primeiro dia da série') }}</td>
+        <td class="p-2 text-right font-semibold">{{ r.saldo | format_currency }}</td>
+        <td class="p-2 text-gray-600">{{ r.origem or '' }}</td>
+        <td class="p-2 text-right text-green-600">{{ r.entradas | format_currency }}</td>
+        <td class="p-2 text-right text-red-600">{{ r.saidas | format_currency }}</td>
+        <td class="p-2 text-right">{{ r.saldo_final | format_currency }}</td>
+        <td class="p-2 text-right {% if r.divergencia is not none and r.divergencia|abs > 0.01 %}text-red-600 font-semibold{% else %}text-gray-500{% endif %}">
+          {% if r.divergencia is not none and r.divergencia|abs > 0.01 %}{{ r.divergencia | format_currency }} <span class="text-xs">⚠️</span>{% else %}-{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="12" class="p-4 text-center text-gray-400" data-testid="tabela-vazia">Nenhum saldo encontrado no intervalo informado.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if dados.paginas > 1 %}
+  <div class="flex items-center justify-between mt-4 text-sm" data-testid="paginacao">
+    <span data-testid="paginacao-info">Página {{ dados.pagina }} de {{ dados.paginas }} ({{ dados.total_linhas }} linhas)</span>
+    <div class="flex gap-2">
+      {% if dados.pagina > 1 %}
+      <a class="px-3 py-1 border rounded" data-testid="pagina-anterior"
+        href="{{ base_url }}?visao={{ visao }}&pagina={{ dados.pagina - 1 }}{% if q %}&{{ q }}{% endif %}">Anterior</a>
+      {% endif %}
+      {% if dados.pagina < dados.paginas %}
+      <a class="px-3 py-1 border rounded" data-testid="pagina-proxima"
+        href="{{ base_url }}?visao={{ visao }}&pagina={{ dados.pagina + 1 }}{% if q %}&{{ q }}{% endif %}">Próxima</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="bg-white p-6 rounded-lg shadow-sm mt-6">
+  <h3 class="text-lg font-semibold text-gray-700 mb-2">Evolução do Saldo no intervalo selecionado</h3>
+  {% if dados.grafico.total > dados.grafico.exibidas %}
+  <p class="text-sm text-amber-700 mb-2" data-testid="aviso-series">Exibindo {{ dados.grafico.exibidas }} de {{ dados.grafico.total }} {% if visao == 'fundo' %}fundos{% else %}contas{% endif %} (as maiores pelo último saldo).</p>
+  {% endif %}
+  <div class="h-80">
+    <canvas id="evolucaoSaldoChart" data-testid="grafico-evolucao"></canvas>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+{% if dados %}
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const grafico = {{ dados.grafico | tojson }};
+    const canvas = document.getElementById('evolucaoSaldoChart');
+    if (!canvas || !grafico.series.length) return;
+    const cores = ['#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed',
+                   '#0891b2', '#db2777', '#65a30d', '#ea580c', '#4b5563'];
+    new Chart(canvas.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: grafico.labels,
+        datasets: grafico.series.map((s, i) => ({
+          label: s.nome, data: s.dados, borderColor: cores[i % cores.length],
+          backgroundColor: cores[i % cores.length], spanGaps: true, tension: 0.2, pointRadius: 2
+        }))
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { type: 'time', time: { unit: 'day' } },
+          y: { ticks: { callback: (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v) } }
+        },
+        plugins: { legend: { display: true, title: { display: true, text: '{{ "Fundos" if visao == "fundo" else "Contas" }}' } } }
+      }
+    });
+  });
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,337 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div class="flex items-center">
+        <a href="{{ url_for('index') }}" class="text-gray-500 hover:text-gray-700">
+            <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+        </a>
+        <h2 class="text-2xl font-bold text-gray-800 ml-4">Saldos Bancários</h2>
+    </div>
+    <div class="flex items-center gap-3">
+        <!-- Toggle Agregado / Por fundo -->
+        <div class="inline-flex rounded-lg border border-gray-300 overflow-hidden" data-testid="toggle-visao">
+            <a href="{{ url_visao('agregado') }}"
+               class="px-4 py-2 text-sm font-medium {% if visao != 'fundo' %}bg-blue-600 text-white{% else %}bg-white text-gray-700{% endif %}"
+               data-testid="visao-agregado">Agregado</a>
+            <a href="{{ url_visao('fundo') }}"
+               class="px-4 py-2 text-sm font-medium {% if visao == 'fundo' %}bg-blue-600 text-white{% else %}bg-white text-gray-700{% endif %}"
+               data-testid="visao-fundo">Por fundo</a>
+        </div>
+        {% if visao == 'fundo' and tem_permissao(request, 'saldo_bancario.incluir') %}
+        <button id="novo-saldo-btn" data-testid="novo-saldo"
+            class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg flex items-center">
+            <i data-lucide="plus" class="w-5 h-5 mr-2"></i><span>Novo Saldo</span>
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Import CSV de transição -->
+{% if tem_permissao(request, 'saldo_bancario.importar') %}
+<form action="{{ url_for('import_saldos_bancarios') }}" method="post" enctype="multipart/form-data"
+    class="bg-white p-4 rounded-lg shadow-md mb-6 flex items-center gap-4" data-testid="importar-saldos">
+    <span class="text-sm text-gray-600">Importar arquivos CSV do modelo (até 10; data dd/mm/aaaa, valores 1.234,56):</span>
+    <input type="file" name="file" accept=".csv,.txt" multiple class="border rounded px-2 py-1" data-testid="import-arquivo" required>
+    <select name="layout" data-testid="import-layout" class="border rounded px-2 py-1 text-sm" title="Layout dos arquivos">
+        <option value="auto">Detectar o layout</option>
+        <option value="modelo">Modelo CSV</option>
+        {% for seq, nome in layouts_saldo %}<option value="fonte:{{ seq }}">{{ nome }}</option>{% endfor %}
+    </select>
+    <button type="submit" data-testid="import-enviar" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">Importar</button>
+</form>
+{% endif %}
+
+<!-- Filtros (saldo-por-fundo R27) -->
+<form method="get" action="/saldos-bancarios" id="filtros-saldos" data-testid="filtros-saldos"
+    class="bg-white p-4 rounded-lg shadow-md mb-6 grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+    <input type="hidden" name="visao" value="{{ f.visao }}">
+    <input type="hidden" name="ordem" value="{{ f.ordem }}">
+    <input type="hidden" name="direcao" value="{{ f.direcao }}">
+    <div>
+        <label class="block font-semibold text-gray-700 mb-1" for="filtro-data-inicio">De</label>
+        <input type="date" name="data_inicio" id="filtro-data-inicio" data-testid="filtro-data-inicio"
+            value="{{ f.data_inicio.isoformat() if f.data_inicio else '' }}" class="w-full border rounded px-2 py-1.5">
+    </div>
+    <div>
+        <label class="block font-semibold text-gray-700 mb-1" for="filtro-data-fim">Até</label>
+        <input type="date" name="data_fim" id="filtro-data-fim" data-testid="filtro-data-fim"
+            value="{{ f.data_fim.isoformat() if f.data_fim else '' }}" class="w-full border rounded px-2 py-1.5">
+    </div>
+    <div>
+        <label class="block font-semibold text-gray-700 mb-1" for="filtro-conta">Conta</label>
+        <select name="seq_conta" id="filtro-conta" data-testid="filtro-conta" class="w-full border rounded px-2 py-1.5">
+            <option value="">Todas</option>
+            {% for c in contas_filtro %}
+            <option value="{{ c.seq_conta }}" data-banco="{{ c.cod_banco }}" {% if f.seq_conta == c.seq_conta %}selected{% endif %}>{{ c.display() }}{% if c.ind_status != 'A' %} (inativa){% endif %}</option>
+            {% endfor %}
+        </select>
+    </div>
+    {% if visao == 'fundo' %}
+    <div>
+        <label class="block font-semibold text-gray-700 mb-1" for="filtro-fundo">Fundo</label>
+        <select name="seq_fundo" id="filtro-fundo" data-testid="filtro-fundo" class="w-full border rounded px-2 py-1.5">
+            <option value="">Todos</option>
+            {% for fu in fundos_filtro %}
+            <option value="{{ fu.seq_fundo }}" {% if f.seq_fundo == fu.seq_fundo %}selected{% endif %}>{{ fu.cod_fundo }} — {{ fu.dsc_fundo }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    {% endif %}
+    <div>
+        <label class="block font-semibold text-gray-700 mb-1" for="filtro-origem">Origem</label>
+        <select name="origem" id="filtro-origem" data-testid="filtro-origem" class="w-full border rounded px-2 py-1.5">
+            <option value="">Todas</option>
+            {% for valor, rotulo in opcoes_origem %}
+            <option value="{{ valor }}" {% if f.origem == valor %}selected{% endif %}>{{ rotulo }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div>
+        <label class="block font-semibold text-gray-700 mb-1" for="filtro-situacao">Situação</label>
+        <select name="situacao" id="filtro-situacao" data-testid="filtro-situacao" class="w-full border rounded px-2 py-1.5">
+            <option value="ativo" {% if f.situacao == 'ativo' %}selected{% endif %}>Ativos</option>
+            <option value="inativo" {% if f.situacao == 'inativo' %}selected{% endif %}>Inativos</option>
+            <option value="todos" {% if f.situacao == 'todos' %}selected{% endif %}>Todos</option>
+        </select>
+    </div>
+    <details class="relative" data-testid="filtro-bancos">
+        <summary class="cursor-pointer font-semibold text-gray-700 mb-1">Bancos</summary>
+        <div class="absolute z-10 bg-white border rounded shadow p-2 max-h-60 overflow-y-auto w-64">
+            {% for codigo, rotulo in opcoes_banco %}
+            <label class="flex items-center gap-2 py-0.5">
+                <input type="checkbox" name="banco" value="{{ codigo }}" class="filtro-banco"
+                    data-testid="filtro-banco-{{ codigo }}" {% if not f.bancos or codigo in f.bancos %}checked{% endif %}>
+                <span>{{ rotulo }}</span>
+            </label>
+            {% endfor %}
+        </div>
+    </details>
+    <details class="relative" data-testid="filtro-tipos-conta">
+        <summary class="cursor-pointer font-semibold text-gray-700 mb-1">Tipos de conta</summary>
+        <div class="absolute z-10 bg-white border rounded shadow p-2 max-h-60 overflow-y-auto w-64">
+            {% for t in tipos_conta %}
+            <label class="flex items-center gap-2 py-0.5">
+                <input type="checkbox" name="tipo_conta" value="{{ t.seq_tipo_conta }}" class="filtro-tipo"
+                    data-testid="filtro-tipo-{{ t.txt_sigla }}" {% if not f.tipos_conta or t.seq_tipo_conta|string in f.tipos_conta %}checked{% endif %}>
+                <span>{{ t.dsc_tipo_conta }}{% if t.ind_status != 'A' %} (inativo){% endif %}</span>
+            </label>
+            {% endfor %}
+            <label class="flex items-center gap-2 py-0.5">
+                <input type="checkbox" name="tipo_conta" value="sem" class="filtro-tipo"
+                    data-testid="filtro-tipo-sem" {% if not f.tipos_conta or 'sem' in f.tipos_conta %}checked{% endif %}>
+                <span>Não classificada</span>
+            </label>
+        </div>
+    </details>
+    <div class="md:col-span-4 flex items-center gap-3">
+        <button type="submit" data-testid="filtrar-saldos" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 px-4 rounded">Filtrar</button>
+        <a href="/saldos-bancarios?visao={{ f.visao }}" data-testid="limpar-filtros" class="text-gray-600 hover:underline">Limpar</a>
+        <span id="aviso-filtro" data-testid="aviso-filtro" class="hidden text-red-700"></span>
+    </div>
+</form>
+
+<!-- Tabela -->
+<div class="bg-white rounded-lg shadow-md overflow-x-auto">
+    <table class="min-w-full text-sm">
+        <thead class="bg-gray-50 text-left text-gray-600">
+            {% macro th_ordem(campo, rotulo, classe='') %}
+            <th class="px-4 py-3 font-semibold {{ classe }}">
+                <a href="{{ url_ordem(campo) }}" data-testid="ordenar-{{ campo }}" class="hover:underline">{{ rotulo }}{% if f.ordem == campo %} {{ '▲' if f.direcao == 'asc' else '▼' }}{% endif %}</a>
+            </th>
+            {% endmacro %}
+            <tr>
+                {{ th_ordem('conta', 'Conta') }}
+                {% if visao == 'fundo' %}{{ th_ordem('fundo', 'Fundo') }}{% endif %}
+                {{ th_ordem('data', 'Data') }}
+                {{ th_ordem('saldo', 'Saldo', 'text-right') }}
+                {{ th_ordem('aplicacoes', 'Aplicações', 'text-right') }}
+                {{ th_ordem('resgates', 'Resgates', 'text-right') }}
+                {{ th_ordem('origem', 'Origem') }}
+                {% if f.situacao == 'todos' %}{{ th_ordem('situacao', 'Situação') }}{% endif %}
+                {% if visao == 'fundo' %}<th class="px-4 py-3 font-semibold text-right">Ações</th>{% endif %}
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            {% for l in linhas %}
+            <tr>
+                <td class="px-4 py-3 text-gray-800">{{ l.conta.display() if l.conta else '—' }}</td>
+                {% if visao == 'fundo' %}<td class="px-4 py-3 text-gray-700">{{ l.fundo.cod_fundo if l.fundo else '—' }}</td>{% endif %}
+                <td class="px-4 py-3 text-gray-600">{{ l.dat_saldo.strftime('%d/%m/%Y') }}</td>
+                <td class="px-4 py-3 text-right font-medium">{{ l.val_saldo | format_currency }}</td>
+                <td class="px-4 py-3 text-right text-gray-600">{{ l.val_aplicacoes | format_currency }}</td>
+                <td class="px-4 py-3 text-right text-gray-600">{{ l.val_resgates | format_currency }}</td>
+                {# origem consolidada em branco quando mista (saldo-por-fundo R27) #}
+                <td class="px-4 py-3 text-gray-600" data-testid="saldo-origem">{{ l.origem or '' }}</td>
+                {% if f.situacao == 'todos' %}<td class="px-4 py-3 text-gray-600" data-testid="saldo-situacao">{{ 'Ativo' if l.situacao == 'A' else 'Inativo' }}</td>{% endif %}
+                {% if visao == 'fundo' %}
+                <td class="px-4 py-3 text-right whitespace-nowrap">
+                    {% if l.situacao == 'A' %}{# ações só na linha ativa: a inativa é histórico #}
+                    {% if tem_permissao(request, 'saldo_bancario.alterar') %}
+                    <button type="button" title="Editar"
+                        data-testid="editar-saldo-{{ l.seq_conta }}-{{ l.seq_fundo }}"
+                        data-chamar="abrirEdicao" data-args="{{ [l.seq_conta, l.seq_fundo, l.dat_saldo.isoformat(), l.val_saldo|string, l.val_aplicacoes|string, l.val_resgates|string, (true if l.automatizado else false)]|tojson|forceescape }}"
+                        class="text-blue-600 hover:text-blue-800 p-1"><i data-lucide="edit-2" class="w-4 h-4"></i></button>
+                    {% endif %}
+                    {% if tem_permissao(request, 'saldo_bancario.excluir') and l.automatizado %}
+                    {# saldo-por-fundo R25: saldo vindo do banco não é excluído #}
+                    <button type="button" disabled title="Saldo vindo do banco não pode ser excluído."
+                        data-testid="inativar-saldo-bloqueado-{{ l.seq_conta }}-{{ l.seq_fundo }}"
+                        class="text-gray-300 p-1 cursor-not-allowed"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                    {% elif tem_permissao(request, 'saldo_bancario.excluir') %}
+                    <form action="/saldos-bancarios/inativar" method="POST" class="inline-block"
+                          onsubmit="return confirm('Inativar este saldo?');">
+                        <input type="hidden" name="seq_conta" value="{{ l.seq_conta }}">
+                        <input type="hidden" name="seq_fundo" value="{{ l.seq_fundo }}">
+                        <input type="hidden" name="dat_saldo" value="{{ l.dat_saldo.isoformat() }}">
+                        <input type="hidden" name="retorno" value="{{ consulta }}">
+                        <button type="submit" title="Inativar"
+                            data-testid="inativar-saldo-{{ l.seq_conta }}-{{ l.seq_fundo }}"
+                            class="text-red-600 hover:text-red-800 p-1"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                    </form>
+                    {% endif %}
+                    {% endif %}
+                </td>
+                {% endif %}
+            </tr>
+            {% else %}
+            <tr><td colspan="10" class="px-4 py-6 text-center text-gray-400">Nenhum saldo encontrado</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<div class="flex items-center justify-between mt-3 text-sm text-gray-600" data-testid="paginacao-saldos">
+    <span data-testid="saldos-total">{{ pagina.total }} registro(s) — página {{ pagina.pagina }} de {{ pagina.paginas }}</span>
+    <span class="flex gap-3">
+        {% if pagina.pagina > 1 %}<a href="{{ url_pagina(pagina.pagina - 1) }}" data-testid="pagina-anterior" class="text-blue-600 hover:underline">Anterior</a>{% endif %}
+        {% if pagina.pagina < pagina.paginas %}<a href="{{ url_pagina(pagina.pagina + 1) }}" data-testid="pagina-proxima" class="text-blue-600 hover:underline">Próxima</a>{% endif %}
+    </span>
+</div>
+
+<!-- Modal criar/editar (visão por fundo) -->
+<div id="saldo-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 h-full w-full hidden z-50">
+    <div class="relative top-20 mx-auto p-6 border w-full max-w-md shadow-lg rounded-md bg-white">
+        <h3 class="text-lg font-bold text-gray-800 mb-4" id="saldo-modal-titulo">Novo Saldo</h3>
+        <form id="saldo-form" method="POST" data-testid="saldo-form">
+            <input type="hidden" name="retorno" value="{{ consulta }}">
+            <div class="grid grid-cols-2 gap-3">
+                <div class="col-span-2">
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Conta</label>
+                    <select name="seq_conta" id="saldo-conta" data-testid="saldo-conta" class="w-full border rounded px-3 py-2" required>
+                        {% for c in contas %}<option value="{{ c.seq_conta }}">{{ c.display() }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-span-2">
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Fundo</label>
+                    <select name="seq_fundo" id="saldo-fundo" data-testid="saldo-fundo" class="w-full border rounded px-3 py-2" required>
+                        {% for f in fundos %}<option value="{{ f.seq_fundo }}">{{ f.cod_fundo }} — {{ f.dsc_fundo }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Data</label>
+                    <input type="date" name="dat_saldo" id="saldo-data" data-testid="saldo-data" class="w-full border rounded px-3 py-2" required>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Saldo</label>
+                    <input type="number" step="0.01" name="val_saldo" id="saldo-valor" data-testid="saldo-valor" class="w-full border rounded px-3 py-2 read-only:bg-gray-100" required>
+                    <p id="aviso-saldo-automatizado" data-testid="aviso-saldo-automatizado" class="hidden text-xs text-amber-700 mt-1">Saldo vindo do banco: edite só aplicações e resgates.</p>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Aplicações</label>
+                    <input type="number" step="0.01" name="val_aplicacoes" id="saldo-apl" value="0" class="w-full border rounded px-3 py-2">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-1">Resgates</label>
+                    <input type="number" step="0.01" name="val_resgates" id="saldo-resg" value="0" class="w-full border rounded px-3 py-2">
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 mt-4">
+                <button type="button" onclick="document.getElementById('saldo-modal').classList.add('hidden')"
+                    class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded">Cancelar</button>
+                <button type="submit" data-testid="saldo-salvar"
+                    class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">Salvar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    const novoBtn = document.getElementById('novo-saldo-btn');
+    function bloquearChaves(bloq) {
+        for (const id of ['saldo-conta', 'saldo-fundo', 'saldo-data'])
+            document.getElementById(id).disabled = bloq;
+    }
+    if (novoBtn) novoBtn.addEventListener('click', () => {
+        document.getElementById('saldo-modal-titulo').textContent = 'Novo Saldo';
+        document.getElementById('saldo-form').action = '/saldos-bancarios/adicionar';
+        bloquearChaves(false);
+        // a edição anterior deixa as chaves como hidden: na inclusão valem os selects
+        for (const h of document.querySelectorAll('#saldo-form input[type=hidden][name^=seq_], #saldo-form input[type=hidden][name=dat_saldo]')) h.remove();
+        travarValor(false);
+        document.getElementById('saldo-valor').value = '';
+        document.getElementById('saldo-apl').value = '0';
+        document.getElementById('saldo-resg').value = '0';
+        document.getElementById('saldo-modal').classList.remove('hidden');
+    });
+    function travarValor(automatizado) {
+        // saldo-por-fundo R25: readonly (e não disabled) — o valor é enviado e
+        // o servidor confere que não mudou
+        document.getElementById('saldo-valor').readOnly = automatizado;
+        document.getElementById('aviso-saldo-automatizado').classList.toggle('hidden', !automatizado);
+    }
+    function abrirEdicao(conta, fundo, dat, val, apl, resg, automatizado) {
+        travarValor(!!automatizado);
+        document.getElementById('saldo-modal-titulo').textContent = 'Editar Saldo';
+        const form = document.getElementById('saldo-form');
+        form.action = '/saldos-bancarios/editar';
+        document.getElementById('saldo-conta').value = conta;
+        document.getElementById('saldo-fundo').value = fundo;
+        document.getElementById('saldo-data').value = dat;
+        bloquearChaves(true);
+        // selects disabled não são enviados: reinclui as chaves como hidden
+        for (const [n, v] of [['seq_conta', conta], ['seq_fundo', fundo], ['dat_saldo', dat]]) {
+            let h = form.querySelector('input[type=hidden][name=' + n + ']');
+            if (!h) { h = document.createElement('input'); h.type = 'hidden'; h.name = n; form.appendChild(h); }
+            h.value = v;
+        }
+        document.getElementById('saldo-valor').value = val;
+        document.getElementById('saldo-apl').value = apl;
+        document.getElementById('saldo-resg').value = resg;
+        document.getElementById('saldo-modal').classList.remove('hidden');
+    }
+    // saldo-por-fundo R27: bancos e tipos — todos marcados não vão na URL
+    // (ausente = todos); nenhum marcado bloqueia; contas em cascata dos bancos
+    (function () {
+        const form = document.getElementById('filtros-saldos');
+        const bancos = () => [...form.querySelectorAll('.filtro-banco')];
+        const tipos = () => [...form.querySelectorAll('.filtro-tipo')];
+        const conta = document.getElementById('filtro-conta');
+        function cascata() {
+            const marcados = new Set(bancos().filter(b => b.checked).map(b => b.value));
+            for (const opt of conta.options) {
+                if (!opt.value) continue;
+                const visivel = marcados.has(opt.dataset.banco);
+                opt.hidden = !visivel;
+                if (!visivel && opt.selected) conta.value = '';
+            }
+        }
+        bancos().forEach(b => b.addEventListener('change', cascata));
+        cascata();
+        form.addEventListener('submit', (ev) => {
+            const aviso = document.getElementById('aviso-filtro');
+            aviso.classList.add('hidden');
+            for (const [grupo, msg] of [[bancos(), 'Selecione ao menos um banco.'],
+                                         [tipos(), 'Selecione ao menos um tipo de conta.']]) {
+                if (grupo.length && !grupo.some(x => x.checked)) {
+                    ev.preventDefault();
+                    aviso.textContent = msg;
+                    aviso.classList.remove('hidden');
+                    return;
+                }
+            }
+            for (const grupo of [bancos(), tipos()])
+                if (grupo.every(x => x.checked)) grupo.forEach(x => x.disabled = true);
+        });
+    })();
+    if (window.lucide) lucide.createIcons();
+</script>
+{% endblock %}

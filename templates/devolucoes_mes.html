@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R64: devoluções do mês #}
+<div class="space-y-4" data-testid="tela-devolucoes">
+    <h2 class="text-2xl font-semibold text-gray-800">Programação financeira — devoluções do mês</h2>
+    {% include '_abas_programacao.html' %}
+    <form method="get" action="/programacao-financeira/devolucoes" class="bg-white p-4 rounded-lg shadow border flex flex-wrap gap-3 items-end text-sm" data-testid="filtros-devolucoes">
+        <div><label for="f-mes-dev" class="block text-xs text-gray-600">Mês</label>
+            <input type="month" id="f-mes-dev" name="mes" value="{{ d.mes }}" class="border rounded px-2 py-1"></div>
+        <div><label for="f-orgao-dev" class="block text-xs text-gray-600">Órgão</label>
+            <input id="f-orgao-dev" name="orgao" value="{{ filtro.get('orgao', '') }}" class="border rounded px-2 py-1 w-28" data-testid="filtro-orgao-devolucao"></div>
+        <div><label for="f-doc-dev" class="block text-xs text-gray-600">Documento (contém)</label>
+            <input id="f-doc-dev" name="documento" value="{{ filtro.get('documento', '') }}" class="border rounded px-2 py-1" data-testid="filtro-documento-devolucao"></div>
+        <div><label for="f-tipo-dev" class="block text-xs text-gray-600">Tipo</label>
+            <select id="f-tipo-dev" name="tipo" class="border rounded px-2 py-1" data-testid="filtro-tipo-devolucao">
+                <option value="">Todos</option>
+                {% for t in d.tipos %}<option value="{{ t }}" {{ 'selected' if filtro.get('tipo') == t }}>{{ t }}</option>{% endfor %}
+            </select></div>
+        <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="filtrar-devolucoes">Filtrar</button>
+    </form>
+    <p class="text-sm" data-testid="total-devolucoes">{{ d.quantidade }} devolução(ões) · {{ d.total | reais }}</p>
+    <div class="bg-white rounded-lg shadow border overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="lista-devolucoes">
+            <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr><th class="p-2">Data</th><th class="p-2">Órgão</th><th class="p-2">Devolução</th><th class="p-2">Pagamento</th><th class="p-2">Tipo</th><th class="p-2 text-right">Valor</th></tr></thead>
+            <tbody>
+            {% for x in d.devolucoes %}
+            <tr class="border-t" data-testid="devolucao-{{ x.orgao }}-{{ x.documento }}">
+                <td class="p-2">{{ x.data.strftime('%d/%m/%Y') }}</td><td class="p-2">{{ x.orgao }}</td><td class="p-2">{{ x.documento }}</td>
+                <td class="p-2">{{ x.pagamento or ('— (' ~ x.pagamento_citado ~ ')' if x.pagamento_citado else '—') }}</td><td class="p-2">{{ x.tipo }}</td><td class="p-2 text-right">{{ x.valor | reais }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="p-4 text-gray-500" data-testid="devolucoes-vazio">{{ mensagem_vazio }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if d.paginas > 1 %}
+    <div class="flex gap-2 text-sm" data-testid="paginacao-devolucoes">
+        {% for p in range(1, d.paginas + 1) %}<a href="?{% for k, v in consulta %}{{ k|urlencode }}={{ v|urlencode }}&{% endfor %}pagina={{ p }}" class="px-2 py-1 border rounded {{ 'bg-gray-200' if p == d.pagina }}">{{ p }}</a>{% endfor %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block content %}
+{# alertas R4–R8: regras do motor de alertas, nunca excluídas #}
+<div class="space-y-6" data-testid="tela-regras-alerta">
+    <div class="flex items-center justify-between bg-white p-6 rounded-lg shadow-md border">
+        <div>
+            <h2 class="text-2xl font-semibold text-gray-800">Regras de alerta</h2>
+            <p class="text-sm text-gray-500">Cada regra compara um indicador com um limite, numa agenda. Regra não é excluída: é inativada com justificativa.</p>
+        </div>
+        <div class="flex gap-2">
+            <a href="/alertas/painel" class="px-3 py-2 border rounded text-sm" data-testid="link-painel">Painel</a>
+            <a href="/alertas/indicadores" class="px-3 py-2 border rounded text-sm" data-testid="link-indicadores">Indicadores</a>
+            {% if tem_permissao(request, 'alerta.incluir') %}
+            <a href="/alertas/novo" class="px-3 py-2 bg-primary-600 text-white rounded text-sm" data-testid="nova-regra">Nova regra</a>
+            {% endif %}
+        </div>
+    </div>
+    <form method="get" action="/alertas" class="flex items-center gap-2 text-sm" data-testid="filtro-situacao-regras">
+        <label for="f-situacao-regra" class="text-gray-700">Situação</label>
+        <select id="f-situacao-regra" name="situacao" class="border rounded px-2 py-1" onchange="this.form.submit()">
+            {% for valor, nome in (('ativo', 'Ativas'), ('inativo', 'Inativas'), ('todos', 'Todas')) %}
+            <option value="{{ valor }}" {{ 'selected' if situacao == valor }}>{{ nome }}</option>
+            {% endfor %}
+        </select>
+    </form>
+    <div class="bg-white rounded-lg shadow-md border divide-y" data-testid="lista-regras">
+        {% for item in regras %}{% set r = item.regra %}
+        <div class="p-4 flex items-start justify-between gap-4" data-testid="regra-{{ r.seq_regra_alerta }}">
+            <div class="space-y-1">
+                <div class="font-medium text-gray-800">{{ r.nom_regra }}
+                    {% if r.ind_status != 'A' %}<span class="ml-2 text-xs px-2 py-0.5 rounded bg-gray-200 text-gray-700">Inativa</span>{% endif %}
+                </div>
+                <p class="text-sm text-gray-600" data-testid="texto-regra-{{ r.seq_regra_alerta }}">{{ item.texto }}</p>
+                {% if r.ind_status == 'A' and r.dat_proxima_conferencia %}
+                <p class="text-xs text-gray-500">Próxima conferência: {{ r.dat_proxima_conferencia.strftime('%d/%m/%Y') }}</p>
+                {% elif r.dsc_justificativa_inativacao %}
+                <p class="text-xs text-gray-500">Inativada: {{ r.dsc_justificativa_inativacao }}</p>
+                {% endif %}
+            </div>
+            <div class="flex gap-2 shrink-0 text-sm">
+                {% if r.ind_status == 'A' %}
+                {% if tem_permissao(request, 'alerta.executar') %}
+                <form method="post" action="/alertas/{{ r.seq_regra_alerta }}/executar">
+                    <button type="submit" class="px-2 py-1 border rounded" data-testid="executar-regra-{{ r.seq_regra_alerta }}">Executar agora</button>
+                </form>
+                {% endif %}
+                {% if tem_permissao(request, 'alerta.alterar') %}
+                <a href="/alertas/edit/{{ r.seq_regra_alerta }}" class="px-2 py-1 border rounded" data-testid="editar-regra-{{ r.seq_regra_alerta }}">Editar</a>
+                <form method="post" action="/alertas/{{ r.seq_regra_alerta }}/inativar" class="flex gap-1"
+                      data-testid="form-inativar-regra-{{ r.seq_regra_alerta }}">
+                    <input name="justificativa" placeholder="justificativa" class="border rounded px-2 py-1 text-xs" required>
+                    <button type="submit" class="px-2 py-1 border rounded text-red-700">Inativar</button>
+                </form>
+                {% endif %}
+                {% elif tem_permissao(request, 'alerta.reativar') %}
+                <form method="post" action="/alertas/{{ r.seq_regra_alerta }}/reativar">
+                    <button type="submit" class="px-2 py-1 border rounded text-emerald-700" data-testid="reativar-regra-{{ r.seq_regra_alerta }}">Reativar</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <p class="p-6 text-sm text-gray-500" data-testid="sem-regras">Nenhuma regra {{ {'ativo': 'ativa', 'inativo': 'inativa'}.get(situacao, 'cadastrada') }}.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

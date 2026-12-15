@@ -1,0 +1,113 @@
+{% extends 'base.html' %}
+{% block content %}
+{% set q = consulta | urlencode %}
+<div class="flex items-center justify-between mb-6">
+  <h2 class="text-xl font-semibold text-gray-700">Posição Contábil por Conta</h2>
+  {% if tem_permissao(request, 'relatorio_conciliacao_conta.emitir') %}
+  <a href="{{ url_for('relatorio_conciliacao_contas') }}?data_inicio={{ data.isoformat() }}&data_fim={{ data.isoformat() }}"
+    data-testid="link-conciliar" class="text-sm text-teal-700 hover:underline">Conciliar com o banco</a>
+  {% endif %}
+</div>
+
+<div class="bg-blue-50 border-l-4 border-blue-400 p-4 mb-4 text-sm text-blue-700">
+  O que a contabilidade registra em cada conta bancária no dia, por fonte e unidade gestora. Não é a disponibilidade
+  por fonte da conciliação fiscal: são números diferentes. A carga de um dia substitui a posição daquele dia da mesma
+  origem; as contas não precisam estar cadastradas.
+</div>
+
+<form method="GET" class="bg-white p-4 rounded-lg shadow-sm mb-4 flex flex-wrap items-end gap-4" data-testid="form-filtro-posicao">
+  <div>
+    <label class="block text-sm text-gray-600" for="data">Data</label>
+    <input type="date" id="data" name="data" value="{{ data.isoformat() }}" data-testid="filtro-data"
+      class="rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="banco">Banco</label>
+    <input type="text" id="banco" name="banco" value="{{ banco }}" maxlength="10" data-testid="filtro-banco"
+      class="rounded-md border-gray-300 shadow-sm w-24">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="conta">Conta</label>
+    <input type="text" id="conta" name="conta" value="{{ conta }}" maxlength="30" data-testid="filtro-conta"
+      class="rounded-md border-gray-300 shadow-sm w-36">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="situacao">Situação</label>
+    <select id="situacao" name="situacao" data-testid="filtro-situacao" class="rounded-md border-gray-300 shadow-sm text-sm">
+      {% for valor, rotulo in [('ativo', 'Ativas'), ('inativo', 'Inativas'), ('todos', 'Todas')] %}
+      <option value="{{ valor }}" {% if valor == situacao %}selected{% endif %}>{{ rotulo }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">Filtrar</button>
+</form>
+
+{% if tem_permissao(request, 'posicao_contabil.importar') %}
+<form method="POST" action="{{ url_for('importar_posicao_contabil') }}" enctype="multipart/form-data"
+  class="bg-white p-4 rounded-lg shadow-sm mb-4 flex flex-wrap items-end gap-4" data-testid="form-importar-posicao">
+  <div>
+    <label class="block text-sm text-gray-600" for="data_import">Data da posição</label>
+    <input type="date" id="data_import" name="data_import" value="{{ data.isoformat() }}" required
+      data-testid="importar-data" class="rounded-md border-gray-300 shadow-sm">
+  </div>
+  <div>
+    <label class="block text-sm text-gray-600" for="arquivo">Arquivo (.csv, separador ;)</label>
+    <input type="file" id="arquivo" name="arquivo" accept=".csv" required data-testid="importar-arquivo">
+  </div>
+  <button type="submit" class="px-4 py-2 bg-emerald-600 text-white rounded-md hover:bg-emerald-700"
+    data-testid="importar-enviar">Importar</button>
+  <p class="text-xs text-gray-500 w-full">Cabeçalho: banco;agencia;conta;fonte;conta_corrente;aplicacao e, opcionais,
+    unidade_gestora;total;sigla_unidade_gestora;nome_conta;nome_fonte. Valores no formato 1.234,56.</p>
+</form>
+{% endif %}
+
+{% if erro %}
+<div class="bg-red-50 border-l-4 border-red-400 p-4 mb-4 text-sm text-red-700" data-testid="erro-filtro">{{ erro }}</div>
+{% endif %}
+
+{% if pagina %}
+<div class="bg-white p-4 rounded-lg shadow-sm mb-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+  <div>Conta corrente: <strong data-testid="total-conta-corrente">{{ pagina.totais.conta_corrente | format_currency }}</strong></div>
+  <div>Aplicação: <strong data-testid="total-aplicacao">{{ pagina.totais.aplicacao | format_currency }}</strong></div>
+  <div>Total: <strong data-testid="total-posicao">{{ pagina.totais.total | format_currency }}</strong></div>
+</div>
+<div class="bg-white p-4 rounded-lg shadow-sm overflow-x-auto">
+  <table class="min-w-full text-sm" data-testid="tabela-posicao">
+    <thead class="bg-gray-50">
+      <tr>
+        <th class="p-2 text-left">Banco</th><th class="p-2 text-left">Agência</th><th class="p-2 text-left">Conta</th>
+        <th class="p-2 text-left">Fonte</th><th class="p-2 text-left">Unidade gestora</th>
+        <th class="p-2 text-right">Conta corrente</th><th class="p-2 text-right">Aplicação</th>
+        <th class="p-2 text-right">Total</th><th class="p-2 text-left">Origem</th><th class="p-2 text-left">Situação</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in pagina.linhas %}
+      <tr class="border-b" data-testid="linha-posicao-{{ p.cod_banco }}-{{ p.num_conta }}-{{ p.cod_fonte }}">
+        <td class="p-2">{{ p.cod_banco }}</td><td class="p-2">{{ p.num_agencia }}</td>
+        <td class="p-2">{{ p.num_conta }}{% if p.nom_conta %}<div class="text-xs text-gray-500">{{ p.nom_conta }}</div>{% endif %}</td>
+        <td class="p-2">{{ p.cod_fonte }}{% if p.nom_fonte %}<div class="text-xs text-gray-500">{{ p.nom_fonte }}</div>{% endif %}</td>
+        <td class="p-2">{{ p.cod_unidade_gestora }}{% if p.sgl_unidade_gestora %} — {{ p.sgl_unidade_gestora }}{% endif %}</td>
+        <td class="p-2 text-right">{{ p.val_conta_corrente | format_currency }}</td>
+        <td class="p-2 text-right">{{ p.val_aplicacao | format_currency }}</td>
+        <td class="p-2 text-right font-semibold">{{ p.val_total | format_currency }}</td>
+        <td class="p-2 text-gray-600">{{ 'Extração' if p.seq_fonte_extracao else 'Planilha' }}</td>
+        <td class="p-2">{{ 'Ativa' if p.ind_status == 'A' else 'Inativa' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="p-4 text-center text-gray-400" data-testid="tabela-vazia">Nenhuma posição contábil na data.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if pagina.paginas > 1 %}
+  <div class="flex items-center justify-between mt-4 text-sm" data-testid="paginacao">
+    <span>Página {{ pagina.pagina }} de {{ pagina.paginas }} ({{ pagina.total }} linhas)</span>
+    <div class="flex gap-2">
+      {% if pagina.pagina > 1 %}<a class="px-3 py-1 border rounded" data-testid="pagina-anterior" href="?pagina={{ pagina.pagina - 1 }}&{{ q }}">Anterior</a>{% endif %}
+      {% if pagina.pagina < pagina.paginas %}<a class="px-3 py-1 border rounded" data-testid="pagina-proxima" href="?pagina={{ pagina.pagina + 1 }}&{{ q }}">Próxima</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

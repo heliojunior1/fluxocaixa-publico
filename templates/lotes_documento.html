@@ -1,0 +1,92 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R42: lotes de documentos do mês do registro #}
+{% set tipos = {'O': 'Obrigatória', 'D': 'Discricionária', 'M': 'Misto'} %}
+<div class="space-y-4" data-testid="tela-lotes-documento">
+    <h2 class="text-2xl font-semibold text-gray-800">Programação financeira — lotes de documentos</h2>
+    {% include '_abas_programacao.html' %}
+    <form method="get" action="/programacao-financeira/lotes" class="bg-white p-4 rounded-lg shadow border flex flex-wrap gap-3 items-end text-sm" data-testid="filtros-lotes">
+        <div><label for="f-mes" class="block text-xs text-gray-600">Mês do registro</label>
+            <input type="month" id="f-mes" name="mes" value="{{ l.mes }}" class="border rounded px-2 py-1" data-testid="filtro-mes"></div>
+        <div><label for="f-situacao-lote" class="block text-xs text-gray-600">Situação</label>
+            <select id="f-situacao-lote" name="situacao" class="border rounded px-2 py-1" data-testid="filtro-situacao-lote">
+                <option value="">Todas</option>
+                {% for cod, nome in (('P', 'Pendente'), ('L', 'Liberado'), ('R', 'Recusado'), ('A', 'Anulado')) %}<option value="{{ cod }}" {{ 'selected' if l.situacao == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="filtrar-lotes">Filtrar</button>
+    </form>
+    {# desembolso R63: três totais #}
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm" data-testid="totais-lotes">
+        <div class="bg-white p-3 rounded-lg shadow border"><span class="text-gray-500">Lotes pendentes de aprovação</span><br>
+            <b data-testid="total-pendentes">{{ totais.pendentes_valor | reais }}</b> <span class="text-xs text-gray-500">({{ totais.pendentes_quantidade }} lote(s) — reservam limite na trava)</span></div>
+        <div class="bg-white p-3 rounded-lg shadow border"><span class="text-gray-500">Liberado no mês (lotes aprovados)</span><br>
+            <b data-testid="total-liberado-mes">{{ totais.liberado_mes | reais }}</b> <span class="text-xs text-gray-500">líquido de anulações</span></div>
+        <div class="bg-white p-3 rounded-lg shadow border"><span class="text-gray-500">Liberado e ainda não pago</span><br>
+            <b data-testid="total-nao-pago">{{ totais.nao_pago | reais }}</b> <span class="text-xs text-gray-500">pagamentos ligados ao documento − devoluções</span></div>
+    </div>
+    {# desembolso R55: trava pelo caixa liga/desliga #}
+    <div class="text-sm text-gray-600 flex items-center gap-3" data-testid="parametro-trava">
+        <span>Trava pelo caixa: <b data-testid="trava-situacao">{{ 'ligada' if trava_ligada else 'desligada (só mostra o limite)' }}</b></span>
+        {% if tem_permissao(request, 'param_desembolso.manter') %}
+        <form method="post" action="/programacao-financeira/lotes/trava-parametro" class="inline">
+            <input type="hidden" name="ligada" value="{{ 'N' if trava_ligada else 'S' }}">
+            <button type="submit" class="px-2 py-1 border rounded" data-testid="alternar-trava">{{ 'Desligar' if trava_ligada else 'Ligar' }}</button>
+        </form>
+        {% endif %}
+    </div>
+    {# desembolso R75: prazo para a origem confirmar a remessa #}
+    <div class="text-sm text-gray-600 flex items-center gap-3" data-testid="prazo-remessa">
+        <span>Prazo da remessa: <b data-testid="prazo-remessa-valor">{{ '%d dia(s)' % prazo_remessa if prazo_remessa else 'não expira' }}</b></span>
+        {% if tem_permissao(request, 'param_desembolso.manter') %}
+        <form method="post" action="/programacao-financeira/lotes/prazo-remessa" class="flex items-center gap-2">
+            <label for="f-prazo-remessa" class="sr-only">Dias</label>
+            <input id="f-prazo-remessa" name="dias" value="{{ prazo_remessa }}" size="3" maxlength="2" inputmode="numeric" class="border rounded px-2 py-1" data-testid="prazo-remessa-dias">
+            <button type="submit" class="px-2 py-1 border rounded" data-testid="definir-prazo-remessa">Definir</button>
+        </form>
+        {% endif %}
+    </div>
+    {# desembolso R50: segregação entre registrar e aprovar #}
+    <div class="text-sm text-gray-600 flex items-center gap-3" data-testid="segregacao-lote">
+        <span>Segregação entre registrar e aprovar: <b data-testid="segregacao-situacao">{{ 'ligada' if segregacao else 'desligada' }}</b>
+            <span class="text-gray-500" data-testid="segregacao-trilha">({{ segregacao_situacao.texto }})</span></span>
+        {% if tem_permissao(request, 'segregacao_lote.manter') %}
+        <form method="post" action="/programacao-financeira/lotes/segregacao" class="inline">
+            <input type="hidden" name="exigir" value="{{ 'N' if segregacao else 'S' }}">
+            <button type="submit" class="px-2 py-1 border rounded" data-testid="alternar-segregacao">{{ 'Desligar' if segregacao else 'Ligar' }}</button>
+        </form>
+        {% endif %}
+    </div>
+    {# desembolso R67: resumo das liberações dos lotes marcados #}
+    <form method="get" action="/programacao-financeira/relatorio-liberacoes" id="form-relatorio" class="text-sm" data-testid="form-relatorio">
+        <button type="submit" class="px-3 py-2 border rounded disabled:opacity-50" data-testid="relatorio-marcados" disabled>Relatório dos lotes marcados (<span data-testid="quantidade-marcados">0</span>)</button>
+    </form>
+    <div class="bg-white rounded-lg shadow border overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="lista-lotes">
+            <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr>
+                <th class="p-2"><span class="sr-only">Marcar para o relatório</span></th><th class="p-2">Lote</th><th class="p-2">Registro</th><th class="p-2">Finalidade</th><th class="p-2">Tipo</th>
+                <th class="p-2 text-right">Órgãos</th><th class="p-2 text-right">Fontes</th><th class="p-2 text-right">Documentos</th>
+                <th class="p-2 text-right">Valor</th><th class="p-2 text-right">Pago</th><th class="p-2 text-right">A pagar</th><th class="p-2">Trava no registro</th><th class="p-2">Situação</th><th class="p-2">Registrou</th></tr></thead>
+            <tbody>
+            {% for x in l.lotes %}
+            <tr class="border-t" data-testid="lote-{{ x.seq }}">
+                <td class="p-2">{% if x.situacao == 'L' %}<input type="checkbox" name="lotes" value="{{ x.seq }}" form="form-relatorio" class="marcar-relatorio" title="Marcar para o relatório" aria-label="Marcar o lote {{ x.seq }} para o relatório" data-testid="marcar-{{ x.seq }}">{% endif %}</td>
+                <td class="p-2"><a class="text-primary-600 underline" href="/programacao-financeira/lotes/{{ x.seq }}">{{ x.seq }}</a></td>
+                <td class="p-2">{{ x.data.strftime('%d/%m/%Y') }}</td>
+                <td class="p-2 max-w-xs truncate" title="{{ x.finalidade }}">{{ x.finalidade }}</td>
+                <td class="p-2">{{ tipos.get(x.tipo, x.tipo) }}</td>
+                <td class="p-2 text-right">{{ x.orgaos }}</td><td class="p-2 text-right">{{ x.fontes }}</td>
+                <td class="p-2 text-right">{{ x.documentos }}</td><td class="p-2 text-right">{{ x.valor | reais }}</td>
+                <td class="p-2 text-right" data-testid="pago-{{ x.seq }}">{{ (x.pago | reais) if x.pago is not none else '—' }}</td>
+                <td class="p-2 text-right" data-testid="a-pagar-{{ x.seq }}">{{ (x.a_pagar | reais) if x.a_pagar is not none else '—' }}</td>
+                <td class="p-2 text-xs" data-testid="trava-registro-{{ x.seq }}">{% if x.limite_registro is not none %}caixa {{ x.caixa_registro | reais }} · limite {{ x.limite_registro | reais }}{% else %}—{% endif %}</td>
+                <td class="p-2">{{ x.nome_situacao }}</td><td class="p-2">{{ x.registrou }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="14" class="p-4 text-gray-500" data-testid="lotes-vazio">Nenhum lote registrado no mês.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/relatorio_lotes.js') }}"></script>{% endblock %}

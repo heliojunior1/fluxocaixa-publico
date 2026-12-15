@@ -1,0 +1,186 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div class="flex items-center">
+        <a href="{{ url_for('mapeamentos') }}" class="text-gray-500 hover:text-gray-700">
+            <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+        </a>
+        <div class="ml-4">
+            <h2 class="text-2xl font-bold text-gray-800">Processamento de Mapeamentos</h2>
+            <p class="text-sm text-gray-500">Classificação da staging em lançamentos
+                automáticos. Editar uma regra ressincroniza só o qualificador dela.</p>
+        </div>
+    </div>
+    {% if tem_permissao(request, 'mapeamento.executar') and mapeamentos %}
+    <div class="flex items-center gap-2">
+        <select id="mapeamento-alvo" data-testid="mapeamento-alvo"
+            class="border rounded px-2 py-2 text-sm">
+            {% for m in mapeamentos %}
+            <option value="{{ m.seq_mapeamento }}">{{ m.dsc_mapeamento }}</option>
+            {% endfor %}
+        </select>
+        <form method="post" id="form-processar">
+            <button type="submit" data-testid="processar-mapeamento"
+                class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg inline-flex items-center">
+                <i data-lucide="play" class="w-5 h-5 mr-2"></i><span>Processar agora</span>
+            </button>
+        </form>
+    </div>
+    {% endif %}
+</div>
+
+{% if divergencias %}
+{# automacao R53: a conferência mais recente de cada mês, só se diverge #}
+<div class="bg-amber-50 border border-amber-300 rounded-xl p-4 mb-4 text-sm text-amber-900"
+    data-testid="bloco-divergencias">
+    <p class="font-semibold mb-2">Divergências entre a origem e a staging</p>
+    <ul class="space-y-1">
+        {% for d in divergencias %}
+        <li data-testid="divergencia">{{ d.fonte }} · {{ '%02d' % d.mes }}/{{ d.ano }}: origem {{ d.origem }} × staging {{ d.staging }} — {{ d.mensagem }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+{% if tem_permissao(request, 'reconstrucao_mapeamento.executar') %}
+<form method="get" class="flex items-center gap-2 mb-3 text-sm" data-testid="form-previa-reconstrucao">
+    <label for="reconstruir-ano" class="text-gray-600">Reconstruir os lançamentos automáticos do exercício</label>
+    <input type="number" id="reconstruir-ano" name="reconstruir" min="1" max="9999" required
+        data-testid="reconstruir-ano" class="border rounded px-2 py-1 w-24">
+    <button type="submit" data-testid="previa-reconstrucao" class="px-3 py-1 border rounded bg-white">Ver impacto</button>
+</form>
+{% endif %}
+{% if reconstruir and reconstruir.fechado %}
+<p class="mb-4 text-sm text-red-700" data-testid="reconstrucao-fechado">O exercício {{ reconstruir.ano }} está fechado: reabra-o para reconstruir os lançamentos.</p>
+{% elif reconstruir %}
+{# automacao R52: prévia do impacto antes de reconstruir #}
+<div class="bg-amber-50 border border-amber-300 rounded-xl p-4 mb-4 text-sm text-amber-900"
+    data-testid="faixa-reconstrucao">
+    <p class="font-semibold">Reconstruir {{ reconstruir.ano }}</p>
+    <p data-testid="previa-reconstrucao-texto">{{ reconstruir.lancamentos_automaticos }} lançamento(s) automático(s) serão apagados e refeitos a partir de {{ reconstruir.linhas_staging }} linha(s) da staging, em {{ reconstruir.mapeamentos }} mapeamento(s) ativo(s). Lançamentos manuais e importados não são tocados.</p>
+    {% if reconstruir.so_remover %}<p class="text-xs mt-1" data-testid="previa-reconstrucao-so-remover">Destes, {{ reconstruir.so_remover }} lançamento(s) são de sistema sem mapeamento ativo no exercício: serão só removidos, não refeitos.</p>{% endif %}
+    <form method="post" action="{{ url_for('reconstruir_exercicio_web') }}" class="mt-3 flex items-center gap-3">
+        <input type="hidden" name="ano" value="{{ reconstruir.ano }}">
+        <input type="hidden" name="lancamentos_previstos" value="{{ reconstruir.lancamentos_automaticos }}">
+        <label class="flex items-center gap-2">
+            <input type="checkbox" name="confirmado" value="true" required data-testid="confirmar-reconstrucao">
+            Confirmo a reconstrução do exercício.</label>
+        <button type="submit" data-testid="reconstruir-confirmado" class="px-3 py-1 rounded bg-amber-600 text-white">Reconstruir</button>
+        <a href="{{ url_for('execucoes_mapeamento') }}" class="px-3 py-1 border rounded bg-white">Voltar</a>
+    </form>
+</div>
+{% endif %}
+
+<div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+    {% if pendencias_staging %}
+    <div class="mb-4 border border-orange-200 bg-orange-50 rounded p-3 text-sm text-orange-900"
+         data-testid="alerta-staging-pendente">
+        <p class="font-semibold">Linhas da automação paradas há mais de 7 dias</p>
+        <p class="text-xs mb-2">Nenhuma regra do mapeamento do exercício casou com elas — confira o mapeamento
+            daquele ano (natureza nova, item faltando) ou se o exercício deveria ter sido aberto.</p>
+        <ul class="text-xs space-y-0.5">
+            {% for p in pendencias_staging %}
+            <li>Exercício <b>{{ p.ano }}</b> · sistema {{ p.sistema }}: {{ p.quantidade }} linha(s), desde
+                {{ p.mais_antiga.strftime('%d/%m/%Y') if p.mais_antiga else '—' }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+    <form method="get" class="flex flex-wrap items-end gap-3 p-4 text-sm" data-testid="filtros-execucoes">
+        <label class="flex flex-col">Exercício
+            <select name="exercicio" data-testid="filtro-execucao-exercicio" class="border rounded px-2 py-1">
+                <option value="">Todos</option>
+                {% for a in exercicios_filtro %}<option value="{{ a }}" {% if filtros.exercicio == a %}selected{% endif %}>{{ a }}</option>{% endfor %}
+            </select></label>
+        <label class="flex flex-col">Sistema de origem
+            <select name="sistema" data-testid="filtro-execucao-sistema" class="border rounded px-2 py-1">
+                <option value="">Todos</option>
+                {% for s in sistemas_filtro %}<option value="{{ s.seq_sistema_origem }}" {% if filtros.sistema == s.seq_sistema_origem %}selected{% endif %}>{{ s.txt_sigla }}</option>{% endfor %}
+            </select></label>
+        <label class="flex flex-col">Tipo de execução
+            <select name="tipo" data-testid="filtro-execucao-tipo" class="border rounded px-2 py-1">
+                <option value="">Todos</option>
+                {% for codigo, rotulo in tipos_execucao.items() %}<option value="{{ codigo }}" {% if filtros.tipo == codigo %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
+            </select></label>
+        <label class="flex flex-col">Situação
+            <select name="situacao" data-testid="filtro-execucao-situacao" class="border rounded px-2 py-1">
+                <option value="">Todas</option>
+                {% for s in situacoes %}<option value="{{ s }}" {% if filtros.situacao == s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+            </select></label>
+        <button type="submit" data-testid="filtrar-execucoes" class="px-3 py-1 border rounded bg-white">Filtrar</button>
+    </form>
+    {% if no_limite %}
+    <p class="px-4 pb-2 text-xs text-amber-700" data-testid="aviso-limite-execucoes">Exibindo só as {{ limite }} execuções mais recentes deste filtro. Use o exercício e o tipo de execução para refinar.</p>
+    {% endif %}
+    <table class="min-w-full text-sm" data-testid="tabela-execucoes-mapeamento">
+        <thead class="bg-gray-50 text-gray-600 text-xs uppercase">
+            <tr>
+                <th class="px-4 py-3 text-left">Mapeamento</th>
+                <th class="px-4 py-3 text-left">Exercício</th>
+                <th class="px-4 py-3 text-left">Tipo</th>
+                <th class="px-4 py-3 text-left">Situação</th>
+                <th class="px-4 py-3 text-left">Disparo</th>
+                <th class="px-4 py-3 text-left">Início</th>
+                <th class="px-4 py-3 text-right">Duração</th>
+                <th class="px-4 py-3 text-right">Gerados</th>
+                <th class="px-4 py-3 text-right">Erros</th>
+                <th class="px-4 py-3 text-right">Removidos</th>
+                <th class="px-4 py-3 text-left">Detalhe</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            {% for e in execucoes %}
+            <tr data-testid="execucao-mapeamento-linha-{{ e.seq_execucao_mapeamento }}">
+                <td class="px-4 py-3 font-medium text-gray-800">{{ e.mapeamento }}</td>
+                <td class="px-4 py-3 text-gray-600" data-testid="execucao-exercicio">{{ e.num_ano_exercicio }}</td>
+                <td class="px-4 py-3 text-gray-600" data-testid="execucao-tipo">{{ e.tipo }}
+                    {% if e.qualificador %}<div class="text-xs text-gray-400">{{ e.qualificador }}</div>{% endif %}</td>
+                <td class="px-4 py-3">
+                    <span data-testid="execucao-mapeamento-status-{{ e.seq_execucao_mapeamento }}"
+                        class="text-xs font-bold px-2 py-0.5 rounded-full
+                        {% if e.cod_status == 'SUCESSO' %}bg-green-100 text-green-800
+                        {% elif e.cod_status == 'PARCIAL' %}bg-amber-100 text-amber-800
+                        {% elif e.cod_status == 'ERRO' %}bg-red-100 text-red-800
+                        {% elif e.cod_status == 'AVISO' %}bg-amber-100 text-amber-800
+                        {% else %}bg-gray-100 text-gray-700{% endif %}">{{ e.cod_status }}</span>
+                </td>
+                <td class="px-4 py-3 text-gray-500 text-xs">{{ e.cod_disparo }}</td>
+                <td class="px-4 py-3 text-gray-500 text-xs">
+                    {{ e.dat_inicio_execucao.strftime('%d/%m/%Y %H:%M') if e.dat_inicio_execucao else '—' }}
+                </td>
+                <td class="px-4 py-3 text-right text-gray-500 text-xs">
+                    {{ '%.3f'|format(e.num_duracao_segundos) if e.num_duracao_segundos is not none else '—' }}s
+                </td>
+                <td class="px-4 py-3 text-right font-medium text-gray-800">
+                    {{ e.qtd_lancamentos_gerados }}</td>
+                <td class="px-4 py-3 text-right {% if e.qtd_linhas_erro %}text-red-600 font-bold{% else %}text-gray-500{% endif %}">
+                    {{ e.qtd_linhas_erro }}</td>
+                <td class="px-4 py-3 text-right {% if e.qtd_lancamentos_removidos %}text-amber-600 font-bold{% else %}text-gray-400{% endif %}">
+                    {{ e.qtd_lancamentos_removidos }}</td>
+                <td class="px-4 py-3 text-gray-500 text-xs max-w-xs">
+                    {% if e.txt_detalhe_erros %}
+                    <details data-testid="execucao-mapeamento-detalhe-{{ e.seq_execucao_mapeamento }}">
+                        <summary class="cursor-pointer text-blue-600">ver</summary>
+                        <pre class="whitespace-pre-wrap break-all mt-1">{{ e.txt_detalhe_erros }}</pre>
+                    </details>
+                    {% else %}—{% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="11" class="px-4 py-8 text-center text-gray-400"
+                    data-testid="execucoes-mapeamento-vazio">
+                Nenhum processamento registrado.
+            </td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if tem_permissao(request, 'mapeamento.executar') and mapeamentos %}
+<script>
+    // a ação posta para o mapeamento escolhido no seletor
+    document.getElementById('form-processar').addEventListener('submit', function (ev) {
+        this.action = `/mapeamentos/processar/${document.getElementById('mapeamento-alvo').value}`;
+    });
+</script>
+{% endif %}
+{% endblock %}

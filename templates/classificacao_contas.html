@@ -1,0 +1,213 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div class="flex items-center">
+        <a href="{{ url_for('contas_bancarias') }}" class="text-gray-500 hover:text-gray-700">
+            <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+        </a>
+        <h2 class="text-2xl font-bold text-gray-800 ml-4">Tipos e grupos de conta</h2>
+    </div>
+</div>
+
+<p class="text-sm text-gray-500 mb-4">
+    O <strong>tipo</strong> classifica cada conta (uma só, opcional). O <strong>grupo</strong> reúne
+    contas para um uso — uma conta pode estar em vários grupos. O grupo marcado como
+    <strong>padrão do DFC</strong> define as contas cujo saldo o DFC considera; sem padrão, todas.
+</p>
+
+{% set pode_manter = tem_permissao(request, 'classificacao_conta.manter') %}
+
+<div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+<section>
+    <h3 class="text-lg font-semibold text-gray-700 mb-2">Tipos de conta</h3>
+    {% if pode_manter %}
+    <form method="post" action="{{ url_for('add_tipo_conta') }}" data-testid="form-tipo-conta"
+        class="bg-white p-4 rounded-lg shadow-md mb-4 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+        <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Sigla</label>
+            <input type="text" name="txt_sigla" maxlength="30" required data-testid="tipo-sigla"
+                class="border rounded px-3 py-2 w-full uppercase">
+        </div>
+        <div class="md:col-span-2">
+            <label class="block text-sm font-medium text-gray-700 mb-1">Descrição</label>
+            <input type="text" name="dsc_tipo_conta" maxlength="100" required data-testid="tipo-descricao"
+                class="border rounded px-3 py-2 w-full">
+        </div>
+        <button type="submit" data-testid="salvar-tipo-conta"
+            class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Incluir</button>
+    </form>
+    {% endif %}
+    <div class="bg-white rounded-lg shadow-md overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="tabela-tipos-conta">
+            <thead class="bg-gray-50 text-left text-gray-600">
+                <tr>
+                    <th class="px-4 py-3 font-semibold">Sigla</th>
+                    <th class="px-4 py-3 font-semibold">Descrição</th>
+                    <th class="px-4 py-3 font-semibold">Situação</th>
+                    <th class="px-4 py-3 font-semibold text-right">Ações</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+                {% for t in tipos %}
+                <tr data-testid="tipo-linha-{{ t.txt_sigla }}">
+                    <td class="px-4 py-3 font-mono">{{ t.txt_sigla }}</td>
+                    <td class="px-4 py-3">
+                        {% if pode_manter %}
+                        <form method="post" action="{{ url_for('alterar_tipo_conta', seq_tipo_conta=t.seq_tipo_conta) }}" class="flex gap-2">
+                            <input type="text" name="dsc_tipo_conta" value="{{ t.dsc_tipo_conta }}" maxlength="100" required
+                                data-testid="tipo-descricao-{{ t.txt_sigla }}" class="border rounded px-2 py-1 w-full">
+                            <button type="submit" data-testid="alterar-tipo-{{ t.txt_sigla }}" class="text-blue-600 hover:text-blue-800">Salvar</button>
+                        </form>
+                        {% else %}{{ t.dsc_tipo_conta }}{% endif %}
+                    </td>
+                    <td class="px-4 py-3">{{ 'Ativo' if t.ind_status == 'A' else 'Inativo' }}</td>
+                    <td class="px-4 py-3 text-right">
+                        {% if pode_manter %}
+                        {% if t.ind_status == 'A' %}
+                        <form method="post" action="{{ url_for('inativar_tipo_conta', seq_tipo_conta=t.seq_tipo_conta) }}" class="inline">
+                            <button type="submit" data-testid="inativar-tipo-{{ t.txt_sigla }}" class="text-red-600 hover:text-red-800">Inativar</button>
+                        </form>
+                        {% else %}
+                        <form method="post" action="{{ url_for('reativar_tipo_conta', seq_tipo_conta=t.seq_tipo_conta) }}" class="inline">
+                            <button type="submit" data-testid="reativar-tipo-{{ t.txt_sigla }}" class="text-blue-600 hover:text-blue-800">Reativar</button>
+                        </form>
+                        {% endif %}
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400">Nenhum tipo cadastrado</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section>
+    <h3 class="text-lg font-semibold text-gray-700 mb-2">Grupos de contas</h3>
+    {% if pode_manter %}
+    <form method="post" action="{{ url_for('add_grupo_conta') }}" data-testid="form-grupo-conta"
+        class="bg-white p-4 rounded-lg shadow-md mb-4 grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+        <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Sigla</label>
+            <input type="text" name="txt_sigla" maxlength="30" required data-testid="grupo-sigla"
+                class="border rounded px-3 py-2 w-full uppercase">
+        </div>
+        <div class="md:col-span-2">
+            <label class="block text-sm font-medium text-gray-700 mb-1">Descrição</label>
+            <input type="text" name="dsc_grupo_conta" maxlength="100" required data-testid="grupo-descricao"
+                class="border rounded px-3 py-2 w-full">
+        </div>
+        <button type="submit" data-testid="salvar-grupo-conta"
+            class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Incluir</button>
+    </form>
+    {% endif %}
+    <div class="bg-white rounded-lg shadow-md overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="tabela-grupos-conta">
+            <thead class="bg-gray-50 text-left text-gray-600">
+                <tr>
+                    <th class="px-4 py-3 font-semibold">Sigla</th>
+                    <th class="px-4 py-3 font-semibold">Descrição</th>
+                    <th class="px-4 py-3 font-semibold">Padrão do DFC</th>
+                    <th class="px-4 py-3 font-semibold">Situação</th>
+                    <th class="px-4 py-3 font-semibold text-right">Ações</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+                {% for g in grupos %}
+                <tr data-testid="grupo-linha-{{ g.txt_sigla }}"
+                    {% if grupo and grupo.seq_grupo_conta == g.seq_grupo_conta %}class="bg-blue-50"{% endif %}>
+                    <td class="px-4 py-3 font-mono">
+                        <a href="{{ url_for('classificacao_contas') }}?grupo={{ g.seq_grupo_conta }}"
+                            data-testid="abrir-grupo-{{ g.txt_sigla }}" class="text-blue-700 hover:underline">{{ g.txt_sigla }}</a>
+                    </td>
+                    <td class="px-4 py-3">
+                        {% if pode_manter %}
+                        <form method="post" action="{{ url_for('alterar_grupo_conta', seq_grupo_conta=g.seq_grupo_conta) }}" class="flex gap-2">
+                            <input type="text" name="dsc_grupo_conta" value="{{ g.dsc_grupo_conta }}" maxlength="100" required
+                                data-testid="grupo-descricao-{{ g.txt_sigla }}" class="border rounded px-2 py-1 w-full">
+                            <button type="submit" data-testid="alterar-grupo-{{ g.txt_sigla }}" class="text-blue-600 hover:text-blue-800">Salvar</button>
+                        </form>
+                        {% else %}{{ g.dsc_grupo_conta }}{% endif %}
+                    </td>
+                    <td class="px-4 py-3" data-testid="padrao-dfc-{{ g.txt_sigla }}">{{ 'Sim' if g.ind_padrao_dfc == 'S' else '—' }}</td>
+                    <td class="px-4 py-3">{{ 'Ativo' if g.ind_status == 'A' else 'Inativo' }}</td>
+                    <td class="px-4 py-3 text-right whitespace-nowrap">
+                        {% if pode_manter %}
+                        {% if g.ind_status == 'A' %}
+                        <form method="post" action="{{ url_for('padrao_dfc_grupo_conta', seq_grupo_conta=g.seq_grupo_conta) }}" class="inline">
+                            {% if g.ind_padrao_dfc == 'S' %}
+                            <input type="hidden" name="acao" value="retirar">
+                            <button type="submit" data-testid="retirar-padrao-{{ g.txt_sigla }}" class="text-gray-600 hover:text-gray-800">Retirar padrão</button>
+                            {% else %}
+                            <button type="submit" data-testid="marcar-padrao-{{ g.txt_sigla }}" class="text-blue-600 hover:text-blue-800">Tornar padrão</button>
+                            {% endif %}
+                        </form>
+                        <form method="post" action="{{ url_for('inativar_grupo_conta', seq_grupo_conta=g.seq_grupo_conta) }}" class="inline ml-2">
+                            <button type="submit" data-testid="inativar-grupo-{{ g.txt_sigla }}" class="text-red-600 hover:text-red-800">Inativar</button>
+                        </form>
+                        {% else %}
+                        <form method="post" action="{{ url_for('reativar_grupo_conta', seq_grupo_conta=g.seq_grupo_conta) }}" class="inline">
+                            <button type="submit" data-testid="reativar-grupo-{{ g.txt_sigla }}" class="text-blue-600 hover:text-blue-800">Reativar</button>
+                        </form>
+                        {% endif %}
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="px-4 py-6 text-center text-gray-400">Nenhum grupo cadastrado</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+</div>
+
+{% if grupo %}
+<section class="mt-6" data-testid="contas-do-grupo">
+    <h3 class="text-lg font-semibold text-gray-700 mb-2">Contas do grupo {{ grupo.txt_sigla }}</h3>
+    {% if pode_manter and grupo.ind_status == 'A' %}
+    <form method="post" action="{{ url_for('associar_conta_grupo', seq_grupo_conta=grupo.seq_grupo_conta) }}"
+        class="bg-white p-4 rounded-lg shadow-md mb-4 flex items-end gap-3">
+        <div class="flex-1">
+            <label class="block text-sm font-medium text-gray-700 mb-1">Conta ativa</label>
+            <select name="seq_conta" data-testid="grupo-conta-escolha" class="border rounded px-3 py-2 w-full">
+                <option value="">— escolha —</option>
+                {% for c in contas_livres %}<option value="{{ c.seq_conta }}">{{ c.display() }}</option>{% endfor %}
+            </select>
+        </div>
+        <button type="submit" data-testid="associar-conta"
+            class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Incluir no grupo</button>
+    </form>
+    {% endif %}
+    <div class="bg-white rounded-lg shadow-md overflow-x-auto">
+        <table class="min-w-full text-sm">
+            <thead class="bg-gray-50 text-left text-gray-600">
+                <tr>
+                    <th class="px-4 py-3 font-semibold">Conta</th>
+                    <th class="px-4 py-3 font-semibold">Situação</th>
+                    <th class="px-4 py-3 font-semibold text-right">Ações</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+                {% for c in contas_do_grupo %}
+                <tr data-testid="grupo-conta-{{ c.seq_conta }}">
+                    <td class="px-4 py-3">{{ c.display() }}</td>
+                    <td class="px-4 py-3">{{ 'Ativa' if c.ind_status == 'A' else 'Inativa' }}</td>
+                    <td class="px-4 py-3 text-right">
+                        {% if pode_manter %}
+                        <form method="post" action="{{ url_for('desassociar_conta_grupo', seq_grupo_conta=grupo.seq_grupo_conta, seq_conta=c.seq_conta) }}" class="inline">
+                            <button type="submit" data-testid="desassociar-conta-{{ c.seq_conta }}" class="text-red-600 hover:text-red-800">Retirar do grupo</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="3" class="px-4 py-6 text-center text-gray-400">Nenhuma conta neste grupo</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endblock %}

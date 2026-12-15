@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R41: conferência antes do registro — nada é gravado aqui #}
+{% set tipos = {'O': 'Obrigatória', 'D': 'Discricionária', 'M': 'Misto'} %}
+<div class="space-y-4" data-testid="tela-conferencia-lote">
+    <h2 class="text-2xl font-semibold text-gray-800">Conferir o lote de documentos</h2>
+    {% include '_abas_programacao.html' %}
+    <p class="text-sm text-gray-600">Posição de <b>{{ c.posicao.strftime('%d/%m/%Y') }}</b> —
+        <b data-testid="conferencia-quantidade">{{ c.quantidade }}</b> documento(s), total
+        <b data-testid="conferencia-total">{{ c.total | reais }}</b>, tipo <b data-testid="conferencia-tipo">{{ tipos.get(c.tipo, c.tipo) }}</b>.</p>
+    {# desembolso R57: trava pelo caixa #}
+    <div class="bg-white p-4 rounded-lg shadow border text-sm grid grid-cols-2 md:grid-cols-6 gap-2" data-testid="trava-conferencia">
+        <div><span class="text-gray-500">Caixa do banco ({{ c.trava.data_referencia.strftime('%d/%m/%Y') }})</span><br>{{ c.trava.caixa | reais }}</div>
+        <div><span class="text-gray-500">(−) Liberado em aberto</span><br>{{ c.trava.liberado_aberto | reais }}</div>
+        <div><span class="text-gray-500">(−) Lotes pendentes</span><br>{{ c.trava.lotes_pendentes | reais }}</div>
+        <div><span class="text-gray-500">(−) Obrigatórias fora do lote</span><br>{% if c.desconta %}{{ c.trava.obrigatorias_fora | reais }}{% else %}<span class="text-gray-400">não desconta (lote só de obrigatórias)</span>{% endif %}</div>
+        {% if c.trava.teto is not none %}<div><span class="text-gray-500">Teto da conta única</span><br>{{ c.trava.teto | reais }}</div>{% endif %}
+        <div><span class="text-gray-500">Limite da trava</span><br><b data-testid="trava-limite">{{ c.limite | reais }}</b></div>
+        {% for aviso in c.trava.avisos %}<p class="col-span-2 md:col-span-6 text-amber-700" data-testid="trava-aviso">{{ aviso }}</p>{% endfor %}
+        {% if not c.cabe and not c.trava_ligada %}<p class="col-span-2 md:col-span-6 text-amber-700" data-testid="trava-acima">O total passa do limite da trava (a trava está desligada: o lote não é recusado).</p>
+        {% elif not c.cabe %}<p class="col-span-2 md:col-span-6 text-red-700 font-semibold" data-testid="trava-acima">O total passa do limite da trava. Tire documentos para continuar.</p>
+        {% else %}<p class="col-span-2 md:col-span-6 text-green-700" data-testid="trava-cabe">Cabe no limite.</p>{% endif %}
+    </div>
+    {% set grupos = c.grupos %}{% set editavel = false %}
+    {% include '_lote_grupos.html' %}
+    <form method="post" action="/programacao-financeira/lotes" class="bg-white p-4 rounded-lg shadow border space-y-3 text-sm" data-testid="form-registrar-lote">
+        <input type="hidden" name="selecao" value="{{ c.selecao }}">
+        <label for="finalidade" class="block font-semibold text-gray-700">Finalidade do lote</label>
+        <textarea id="finalidade" name="finalidade" rows="3" maxlength="1000" class="w-full border rounded px-2 py-1" data-testid="lote-finalidade">{{ finalidade }}</textarea>
+        {% if erro %}<p class="text-red-700" data-testid="erro-finalidade">{{ erro }}</p>{% endif %}
+        <div class="flex gap-2">
+            <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="registrar-lote">Registrar lote</button>
+            <a href="/programacao-financeira/fila" class="px-3 py-2 border rounded">Voltar à fila</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

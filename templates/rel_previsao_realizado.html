@@ -1,0 +1,407 @@
+{% extends 'base.html' %}
+{% block content %}
+{# Previsão × Realizado (spec relatorios R32, change reescrever-previsao-x-realizado).
+   O servidor monta linhas, anos, meses e desvios; a tela só formata, filtra por
+   texto e alterna anual/mensal (design D4). #}
+<div class="space-y-6" data-testid="tela-previsao-realizado">
+    <div class="flex items-center mb-2">
+        <a href="{{ url_for('relatorios') }}" class="text-gray-500 hover:text-gray-700" aria-label="Voltar aos relatórios">
+            <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+        </a>
+        <div class="ml-4">
+            <h2 class="text-2xl font-bold text-slate-800">Previsão × Realizado</h2>
+            <p class="text-slate-500 mt-1 text-sm max-w-4xl">
+                Por rubrica e período: a previsão <strong>inicial</strong> (primeira versão publicada do cenário, pela data de
+                publicação), a <strong>final</strong> (última publicada) e o <strong>realizado</strong>, nos últimos 3 anos.
+                A rubrica é agrupada pela raiz: se mudou de código entre os anos, aparece numa linha só. O realizado só
+                aparece em períodos encerrados.
+            </p>
+        </div>
+    </div>
+
+    {% if not consulta_cenarios %}
+    <div class="bg-sky-50 border border-sky-200 text-sky-800 text-sm rounded-lg p-3" data-testid="realizado-sem-cenarios">
+        Seu perfil não consulta cenários de previsão (<code>previsao.consultar</code>): o relatório mostra só o realizado.
+    </div>
+    {% endif %}
+
+    <form id="form-realizado" class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3" data-testid="realizado-filtros">
+        <div class="flex flex-wrap gap-4 items-start">
+            <div>
+                <label for="realizado-ano" class="block text-sm font-medium text-slate-700 mb-1">Ano de referência</label>
+                <select id="realizado-ano" data-testid="realizado-ano" class="rounded-lg border-slate-300 text-sm">
+                    {% for a in anos_referencia %}
+                    <option value="{{ a }}" {% if a == ano_default %}selected{% endif %}>{{ a }}</option>
+                    {% endfor %}
+                </select>
+                <span id="realizado-ano-dica" class="block text-xs text-slate-500 mt-1"></span>
+            </div>
+            <div id="realizado-cenarios" class="flex flex-wrap gap-4"></div>
+            <div>
+                <label for="realizado-perna" class="block text-sm font-medium text-slate-700 mb-1">Perna</label>
+                <select id="realizado-perna" data-testid="realizado-perna" class="rounded-lg border-slate-300 text-sm">
+                    <option value="">Receita e despesa</option>
+                    <option value="C">Receita</option>
+                    <option value="D">Despesa</option>
+                </select>
+            </div>
+            <div class="self-end">
+                <button type="submit" data-testid="realizado-btn-consultar"
+                    class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium">Consultar</button>
+            </div>
+        </div>
+        <div id="realizado-filtros-tela" class="hidden flex flex-wrap gap-4 items-end">
+            <div>
+                <label for="realizado-periodo" class="block text-sm font-medium text-slate-700 mb-1">Período</label>
+                <select id="realizado-periodo" data-testid="realizado-periodo" class="rounded-lg border-slate-300 text-sm">
+                    <option value="ANUAL">Anual (total)</option>
+                    <option value="MENSAL">Mensal</option>
+                </select>
+            </div>
+            <div>
+                <label for="realizado-texto" class="block text-sm font-medium text-slate-700 mb-1">Rubrica</label>
+                <input id="realizado-texto" data-testid="realizado-texto" type="text" placeholder="código ou descrição"
+                    class="rounded-lg border-slate-300 text-sm w-72">
+            </div>
+        </div>
+    </form>
+
+    <div id="realizado-erro" role="alert" class="hidden bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3" data-testid="realizado-erro"></div>
+
+    <div id="realizado-resultado" class="hidden space-y-4">
+        <div id="realizado-avisos" class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg p-3 space-y-1" data-testid="realizado-avisos"></div>
+
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200" data-testid="realizado-versoes-usadas">
+            <h4 class="text-lg font-semibold text-slate-800 mb-2">Versões usadas</h4>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <caption class="sr-only">Versões usadas por ano</caption>
+                    <thead class="text-left text-slate-500 border-b">
+                        <tr><th class="p-2">Ano</th><th class="p-2">Cenário</th><th class="p-2">Previsão inicial</th><th class="p-2">Previsão final</th><th class="p-2">Realizado até</th></tr>
+                    </thead>
+                    <tbody id="realizado-versoes-corpo"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="realizado-desvio" class="hidden bg-white p-5 rounded-xl shadow-sm border border-slate-200" data-testid="realizado-desvio">
+            <h4 id="realizado-desvio-titulo" class="text-lg font-semibold text-slate-800 mb-2" data-testid="realizado-desvio-titulo">Desvio mensal — realizado menos previsão final</h4>
+            <div class="h-56"><canvas id="realizado-grafico-desvio" data-testid="realizado-grafico-desvio" role="img"
+                 aria-label="Gráfico de barras do desvio mensal entre realizado e previsão final"></canvas></div>
+            <p class="text-xs text-slate-500 mt-1">Soma das rubricas visíveis no filtro que têm realizado e previsão final no mês. Verde: favorável ao caixa; vermelho: desfavorável.</p>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+            <table class="min-w-full text-sm" data-testid="realizado-tabela">
+                <caption class="sr-only">Previsão × realizado por rubrica e ano</caption>
+                <thead class="text-left text-slate-500 border-b bg-slate-50">
+                    <tr>
+                        <th class="p-2">Rubrica / ano</th>
+                        <th class="p-2">Código no ano</th>
+                        <th class="p-2 text-right">Previsão inicial (R$)</th>
+                        <th class="p-2 text-right">Previsão final (R$)</th>
+                        <th class="p-2 text-right">Realizado (R$)</th>
+                        <th class="p-2 text-right">Desvio inicial</th>
+                        <th class="p-2 text-right">Desvio final</th>
+                        <th class="p-2"></th>
+                    </tr>
+                </thead>
+                <tbody id="realizado-corpo"></tbody>
+            </table>
+        </div>
+        <p class="text-xs text-slate-500" data-testid="realizado-legenda-desvio">
+            Desvio = (previsão − realizado) ÷ |realizado|, somando só os meses com realizado. Os valores têm o sinal da perna:
+            na receita, desvio negativo significa que a previsão ficou abaixo do arrecadado; na despesa (valores negativos),
+            desvio positivo significa que a despesa prevista foi menor que a realizada. A linha "Projeção do cenário (não
+            detalhada)" aparece no fim de cada perna, sem realizado correspondente.
+            <span class="ml-1"><span class="inline-block w-3 h-3 rounded-sm align-middle desvio-favoravel-amostra"></span> favorável ao caixa (receita acima do previsto ou despesa abaixo)</span>
+            <span class="ml-2"><span class="inline-block w-3 h-3 rounded-sm align-middle desvio-desfavoravel-amostra"></span> desfavorável.</span>
+        </p>
+    </div>
+</div>
+
+<style>
+    .desvio-favoravel { color: #12B76A; font-weight: 600; }
+    .desvio-desfavoravel { color: #D92D20; font-weight: 600; }
+    .desvio-favoravel-amostra { background: #12B76A; }
+    .desvio-desfavoravel-amostra { background: #D92D20; }
+    .valor-negativo { color: #d92d20; }
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const URL_DADOS = "{{ url_for('relatorio_previsao_realizado_data') }}";
+    const CONSULTA_CENARIOS = {{ 'true' if consulta_cenarios else 'false' }};
+    const CENARIOS = {{ cenarios | tojson }};
+    const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    const TRACO = '—';
+    const MOEDA = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const PERCENTUAL = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+    const form = document.getElementById('form-realizado');
+    const selAno = document.getElementById('realizado-ano');
+    const caixaCenarios = document.getElementById('realizado-cenarios');
+    const selPeriodo = document.getElementById('realizado-periodo');
+    const campoTexto = document.getElementById('realizado-texto');
+    let relatorio = null;
+    let ultimaConsulta = 0;  // descarta resposta atrasada de consulta anterior
+    const abertos = new Set();
+
+    function valor(v) { return v === null || v === undefined ? TRACO : MOEDA.format(Number(v)); }
+    function negativo(v) { return v !== null && v !== undefined && Number(v) < 0; }
+
+    // "+1,5%", "−3,1%" (sinal U+2212), "0,0%" ou "—"
+    function desvio(v) {
+        if (v === null || v === undefined) return TRACO;
+        const n = Number(v);
+        if (n === 0) return '0,0%';
+        return `${n > 0 ? '+' : '−'}${PERCENTUAL.format(Math.abs(n))}%`;
+    }
+    function classeDesvio(v, favoravel) {
+        if (v === null || v === undefined || favoravel === null || favoravel === undefined) return '';
+        return favoravel ? 'desvio-favoravel' : 'desvio-desfavoravel';
+    }
+
+    function montarCenarios() {
+        const ano = Number(selAno.value);
+        document.getElementById('realizado-ano-dica').textContent = `mostra ${ano - 2}, ${ano - 1} e ${ano}`;
+        const escolhidos = {};
+        caixaCenarios.querySelectorAll('select').forEach(s => { escolhidos[s.dataset.ano] = s.value; });
+        caixaCenarios.innerHTML = '';
+        for (const a of [ano - 2, ano - 1, ano]) {
+            const doAno = CENARIOS.filter(c => c.ano === a);
+            const ativos = doAno.filter(c => c.ativo);
+            const sugerido = ativos.length === 1 ? String(ativos[0].seq) : '';
+            const opcoes = [`<option value="">— nenhum (só realizado)</option>`]
+                .concat(doAno.map(c => `<option value="${c.seq}">${escHtml(c.nome)}${c.ativo ? '' : ' (inativo)'}</option>`));
+            const div = document.createElement('div');
+            div.innerHTML = `<label for="realizado-cenario-${a}" class="block text-sm font-medium text-slate-700 mb-1">Cenário de ${a}</label>`
+                + `<select id="realizado-cenario-${a}" data-ano="${a}" data-testid="realizado-cenario-${a}" class="rounded-lg border-slate-300 text-sm"`
+                + `${CONSULTA_CENARIOS ? '' : ' disabled'}>${opcoes.join('')}</select>`;
+            const sel = div.querySelector('select');
+            sel.value = escolhidos[a] !== undefined ? escolhidos[a] : sugerido;
+            if (!CONSULTA_CENARIOS) sel.value = '';
+            caixaCenarios.appendChild(div);
+        }
+    }
+
+    function resumoRessalva(r) {
+        const rubricas = r.rubricas_aceitas && r.rubricas_aceitas.length ? ` (${r.rubricas_aceitas.join(', ')})` : '';
+        return `${r.lacunas} lacuna(s) e ${r.pendentes} pendente(s) aceitas${rubricas}`;
+    }
+
+    function celulaVersao(v, extra) {
+        if (!v) return '<span class="text-slate-400">sem versão publicada</span>';
+        const quando = v.data_publicacao ? `publicada ${escHtml(v.data_publicacao)}` : 'data de publicação não registrada';
+        let html = `${escHtml(v.nom_versao)} · ${quando}${extra || ''}`;
+        if (v.ressalva) {
+            html += `<div class="text-xs mt-1" data-testid="realizado-ressalva">`
+                + `<span class="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-medium" title="${escHtml(v.ressalva.justificativa)}">Com ressalva</span> `
+                + `${escHtml(resumoRessalva(v.ressalva))}: <em>${escHtml(v.ressalva.justificativa)}</em></div>`;
+        }
+        return html;
+    }
+
+    function renderVersoes() {
+        const corpo = document.getElementById('realizado-versoes-corpo');
+        corpo.innerHTML = relatorio.anos_usados.map(u => {
+            const c = u.cenario;
+            const ate = u.realizado_ate
+                ? `${escHtml(u.realizado_ate)}${u.meses_abertos ? ` <span class="bg-amber-100 text-amber-800 text-xs px-1.5 rounded">${escHtml(u.meses_abertos)} não encerrados</span>` : ''}`
+                : 'sem mês encerrado';
+            if (!c) {
+                return `<tr class="border-b" data-ano="${u.ano}"><td class="p-2 font-semibold">${u.ano}</td>`
+                    + `<td class="p-2 text-slate-400" colspan="3">sem cenário escolhido — só o realizado</td><td class="p-2">${ate}</td></tr>`;
+            }
+            const omitidas = c.versoes_omitidas.length
+                ? `<div class="text-xs text-amber-700" data-testid="realizado-versoes-omitidas">Omitida(s) por falta de metadados de interpretação: ${escHtml(c.versoes_omitidas.join(', '))}</div>`
+                : '';
+            const so = c.mesma_versao ? ' <span class="text-xs text-slate-400">(só uma versão)</span>' : '';
+            return `<tr class="border-b" data-ano="${u.ano}"><td class="p-2 font-semibold">${u.ano}</td>`
+                + `<td class="p-2">${escHtml(c.nom_cenario)}${omitidas}</td>`
+                + `<td class="p-2">${celulaVersao(c.versao_inicial)}</td>`
+                + `<td class="p-2">${celulaVersao(c.versao_final, so)}</td><td class="p-2">${ate}</td></tr>`;
+        }).join('');
+    }
+
+    function chaveLinha(l) { return `${l.seq_rubrica_raiz === null ? 'nd' : l.seq_rubrica_raiz}-${l.cod_tipo}`; }
+
+    function visiveis() {
+        const texto = campoTexto.value.trim().toLowerCase();
+        if (!texto) return relatorio.linhas;
+        return relatorio.linhas.filter(l => [l.descricao, ...l.anos.map(a => a.codigo)]
+            .some(v => (v || '').toLowerCase().includes(texto)));
+    }
+
+    function tabelaMeses(l, a) {
+        const cenario = relatorio.cenarios.find(c => c.ano === a.ano);
+        const data = v => (v && v.data_publicacao ? ` <span class="text-xs text-slate-400">(${escHtml(v.data_publicacao)})</span>` : '');
+        const cab = MESES.map(m => `<th class="p-1 text-right">${m}</th>`).join('');
+        const linha = (rotulo, campo) => `<tr><td class="p-1">${rotulo}</td>`
+            + a.periodos.map(p => `<td class="p-1 text-right">${valor(p[campo])}</td>`).join('') + '</tr>';
+        let corpo = linha(`Inicial${data(cenario && cenario.versao_inicial)}`, 'inicial')
+            + linha(`Final${data(cenario && cenario.versao_final)}`, 'final');
+        if (!l.nao_detalhado) {
+            corpo += '<tr><td class="p-1 font-semibold">Realizado</td>' + a.periodos.map(p => {
+                const aberto = p.realizado === null;
+                return `<td class="p-1 text-right ${aberto ? 'text-slate-400' : 'font-semibold'}"${aberto ? ' data-testid="realizado-periodo-aberto"' : ''}>${valor(p.realizado)}</td>`;
+            }).join('') + '</tr>';
+        }
+        const rotuloMeses = l.nao_detalhado ? 'Não detalhada' : l.descricao;
+        const nota = !l.nao_detalhado && a.meses_abertos
+            ? `<div class="text-xs text-slate-500 mt-1">${escHtml(a.meses_abertos)}: período não encerrado, sem realizado. Os desvios da linha anual comparam só os meses com realizado.</div>`
+            : '';
+        return `<tr class="bg-slate-50" data-testid="realizado-meses"><td colspan="8" class="p-2"><div class="overflow-x-auto">`
+            + `<table class="min-w-full text-xs bg-white"><thead><tr><th class="p-1 text-left">${escHtml(rotuloMeses)} ${a.ano}</th>${cab}</tr></thead>`
+            + `<tbody>${corpo}</tbody></table></div>${nota}</td></tr>`;
+    }
+
+    // relatorios R33: desvio por mês (realizado − previsão final), com sinal,
+    // das linhas visíveis com os dois valores; em centavos para não acumular
+    // erro de ponto flutuante
+    function desvioPorMes(linhas, ano) {
+        const soma = new Array(12).fill(0);
+        const tem = new Array(12).fill(false);
+        linhas.forEach(l => {
+            if (l.nao_detalhado) return;
+            const a = (l.anos || []).find(x => x.ano === ano);
+            if (!a) return;
+            (a.periodos || []).forEach(p => {
+                if (p.realizado === null || p.realizado === undefined || p.final === null || p.final === undefined) return;
+                const i = p.mes - 1;
+                soma[i] += Math.round(Number(p.realizado) * 100) - Math.round(Number(p.final) * 100);
+                tem[i] = true;
+            });
+        });
+        return soma.map((c, i) => tem[i] ? { mes: i + 1, rotulo: MESES[i], desvio: c / 100 } : null).filter(Boolean);
+    }
+    window.__desvioPorMes = desvioPorMes;
+    const REAIS = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    // barra do desvio: magnitude, cor (≥ 0 favorável ao caixa) e dica em reais
+    function barraDesvio(d) {
+        const situacao = d > 0 ? 'favorável' : (d < 0 ? 'desfavorável' : 'sem desvio');
+        return { valor: Math.abs(d), cor: d >= 0 ? '#12B76A' : '#D92D20',
+                 dica: (d > 0 ? '+' : '') + REAIS.format(d) + ' (' + situacao + ')' };
+    }
+    window.__barraDesvio = barraDesvio;
+    let graficoDesvio = null;
+    function apagarDesvio() {
+        if (graficoDesvio) { graficoDesvio.destroy(); graficoDesvio = null; }
+    }
+    function renderDesvio() {
+        const caixa = document.getElementById('realizado-desvio');
+        const barras = relatorio ? desvioPorMes(visiveis(), relatorio.ano_referencia) : [];
+        apagarDesvio();
+        const mostra = barras.length > 0 && typeof Chart !== 'undefined';
+        caixa.classList.toggle('hidden', !mostra);
+        if (!mostra) return;
+        document.getElementById('realizado-desvio-titulo').textContent =
+            `Desvio mensal de ${relatorio.ano_referencia} — realizado menos previsão final`;
+        const itens = barras.map(b => barraDesvio(b.desvio));
+        graficoDesvio = new Chart(document.getElementById('realizado-grafico-desvio'), {
+            type: 'bar',
+            data: { labels: barras.map(b => b.rotulo), datasets: [{ label: 'Desvio',
+                data: itens.map(i => i.valor), backgroundColor: itens.map(i => i.cor),
+                desvios: barras.map(b => b.desvio), dicas: itens.map(i => i.dica) }] },
+            options: { responsive: true, maintainAspectRatio: false, animation: false, locale: 'pt-BR',
+                plugins: { legend: { display: false },
+                    tooltip: { callbacks: { label: c => c.dataset.dicas[c.dataIndex] } } } }
+        });
+    }
+
+    function renderTabela() {
+        const mensal = selPeriodo.value === 'MENSAL';
+        const linhas = visiveis();
+        const corpo = document.getElementById('realizado-corpo');
+        if (!linhas.length) {
+            corpo.innerHTML = '<tr><td colspan="8" class="p-4 text-center text-slate-400">Nenhuma rubrica para os filtros.</td></tr>';
+            return;
+        }
+        corpo.innerHTML = linhas.map(l => {
+            const chave = chaveLinha(l);
+            const rotulo = l.nao_detalhado ? 'Projeção do cenário (não detalhada)' : l.descricao;
+            const detalhe = l.nao_detalhado
+                ? ' · sem rubrica e sem realizado correspondente'
+                : ` · ${escHtml(l.codigos)}`;
+            const selo = l.renumerada ? ' <span class="bg-sky-100 text-sky-800 text-xs px-1.5 rounded" data-testid="realizado-renumerada">mesma raiz</span>' : '';
+            let html = `<tr class="border-t bg-slate-100 ${l.nao_detalhado ? 'italic' : 'font-semibold'}" data-testid="${l.nao_detalhado ? 'realizado-linha-nao-detalhada' : 'realizado-rubrica'}" data-chave="${chave}">`
+                + `<td colspan="8" class="p-2">${escHtml(rotulo)} <span class="text-xs text-slate-500 font-normal">· ${escHtml(l.perna)}${detalhe}</span>${selo}</td></tr>`;
+            for (const a of l.anos) {
+                const chaveAno = `${chave}-${a.ano}`;
+                const aberto = mensal || abertos.has(chaveAno);
+                const previsao = a.sem_previsao
+                    ? `<td class="p-2 text-right text-slate-400" colspan="2">${escHtml(a.motivo_sem_previsao || '')}</td>`
+                    : `<td class="p-2 text-right ${negativo(a.inicial) ? 'valor-negativo' : ''}">${valor(a.inicial)}</td>`
+                      + `<td class="p-2 text-right ${negativo(a.final) ? 'valor-negativo' : ''}">${valor(a.final)}</td>`;
+                html += `<tr class="border-t" data-testid="realizado-linha" data-ano="${a.ano}" data-chave="${chaveAno}">`
+                    + `<td class="p-2 pl-6">${a.ano} <span class="text-xs text-slate-400">${escHtml(a.rotulo_parcial)}</span></td>`
+                    + `<td class="p-2">${escHtml(a.codigo || TRACO)}</td>${previsao}`
+                    + `<td class="p-2 text-right ${negativo(a.realizado) ? 'valor-negativo' : ''}" data-testid="realizado-valor">${l.nao_detalhado ? TRACO : valor(a.realizado)}</td>`
+                    + `<td class="p-2 text-right ${classeDesvio(a.desvio_inicial, a.favoravel_inicial)}" data-testid="realizado-desvio-inicial">${desvio(a.desvio_inicial)}</td>`
+                    + `<td class="p-2 text-right ${classeDesvio(a.desvio_final, a.favoravel_final)}" data-testid="realizado-desvio-final">${desvio(a.desvio_final)}</td>`
+                    + `<td class="p-2 text-right">${mensal ? '' : `<button type="button" class="border border-slate-300 rounded px-2 py-0.5 text-xs" data-testid="realizado-btn-meses"`
+                    + ` data-alternar="${chaveAno}" aria-expanded="${aberto}">Meses ${aberto ? '▴' : '▾'}</button>`}</td></tr>`;
+                if (aberto) html += tabelaMeses(l, a);
+            }
+            return html;
+        }).join('');
+    }
+
+    function mostrarErro(texto) {
+        const caixa = document.getElementById('realizado-erro');
+        caixa.textContent = texto;
+        caixa.classList.toggle('hidden', !texto);
+        if (texto) {  // o resultado anterior não corresponde mais aos filtros
+            relatorio = null;
+            apagarDesvio();
+            document.getElementById('realizado-resultado').classList.add('hidden');
+            document.getElementById('realizado-filtros-tela').classList.add('hidden');
+        }
+    }
+
+    async function consultar() {
+        const numero = ++ultimaConsulta;
+        mostrarErro('');
+        const params = new URLSearchParams({ ano: selAno.value, perna: document.getElementById('realizado-perna').value });
+        const cenarios = Array.from(caixaCenarios.querySelectorAll('select')).map(s => s.value).filter(Boolean);
+        if (cenarios.length) params.set('cenarios', cenarios.join(','));
+        try {
+            const resposta = await fetch(`${URL_DADOS}?${params.toString()}`, { headers: { Accept: 'application/json' } });
+            const json = await resposta.json().catch(() => ({}));
+            if (numero !== ultimaConsulta) return;
+            if (!resposta.ok) {
+                mostrarErro(json.detail || 'Erro ao gerar o relatório Previsão × Realizado.');
+                return;
+            }
+            relatorio = json;
+            abertos.clear();
+            const avisos = document.getElementById('realizado-avisos');
+            avisos.innerHTML = relatorio.avisos.map(a => `<div>${escHtml(a)}</div>`).join('');
+            avisos.classList.toggle('hidden', !relatorio.avisos.length);
+            renderVersoes();
+            renderTabela();
+            renderDesvio();
+            document.getElementById('realizado-resultado').classList.remove('hidden');
+            document.getElementById('realizado-filtros-tela').classList.remove('hidden');
+        } catch (erro) {
+            if (numero === ultimaConsulta) mostrarErro('Erro ao gerar o relatório Previsão × Realizado.');
+        }
+    }
+
+    document.getElementById('realizado-corpo').addEventListener('click', ev => {
+        const botao = ev.target.closest('[data-alternar]');
+        if (!botao) return;
+        const chave = botao.dataset.alternar;
+        if (abertos.has(chave)) abertos.delete(chave); else abertos.add(chave);
+        renderTabela();
+    });
+    selAno.addEventListener('change', montarCenarios);
+    selPeriodo.addEventListener('change', () => { abertos.clear(); if (relatorio) renderTabela(); });
+    campoTexto.addEventListener('input', () => { if (relatorio) { renderTabela(); renderDesvio(); } });
+    form.addEventListener('submit', ev => { ev.preventDefault(); consultar(); });
+
+    montarCenarios();
+    consultar();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block content %}
+{# alertas R19: painel de ocorrências — abertas e reconhecidas por padrão #}
+<div class="space-y-6" data-testid="tela-painel-alertas">
+    <div class="flex items-center justify-between bg-white p-6 rounded-lg shadow-md border">
+        <div>
+            <h2 class="text-2xl font-semibold text-gray-800">Painel de alertas</h2>
+            <p class="text-sm text-gray-500">Ocorrências das regras conferidas. Reconhecer registra a providência; a ocorrência só se normaliza quando a regra volta ao limite.
+                {% if resumo.ultima_conferencia %}Última conferência da rotina: {{ resumo.ultima_conferencia.strftime('%d/%m/%Y %H:%M') }}.{% endif %}</p>
+        </div>
+        <div class="flex gap-2">
+            <a href="/alertas" class="px-3 py-2 border rounded text-sm" data-testid="link-regras">Regras</a>
+            {% if tem_permissao(request, 'alerta.executar') %}
+            <form method="post" action="/alertas/conferir">
+                <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded text-sm" data-testid="conferir-agora">Conferir agora</button>
+            </form>
+            <form method="post" action="/alertas/notificacoes/enviar">
+                <button type="submit" class="px-3 py-2 border rounded text-sm" data-testid="enviar-pendentes">Enviar pendentes agora</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-center" data-testid="contadores-alertas">
+        <div class="bg-white p-3 rounded border"><div class="text-2xl font-semibold text-red-700" data-testid="contador-criticas">{{ resumo.criticas }}</div><div class="text-xs text-gray-500">críticas em aberto</div></div>
+        <div class="bg-white p-3 rounded border"><div class="text-2xl font-semibold text-amber-700" data-testid="contador-atencao">{{ resumo.atencao }}</div><div class="text-xs text-gray-500">de atenção em aberto</div></div>
+        <div class="bg-white p-3 rounded border"><div class="text-2xl font-semibold text-blue-700" data-testid="contador-informativas">{{ resumo.informativas }}</div><div class="text-xs text-gray-500">informativas em aberto</div></div>
+        <div class="bg-white p-3 rounded border"><div class="text-2xl font-semibold" data-testid="contador-aguardando">{{ resumo.aguardando }}</div><div class="text-xs text-gray-500">aguardando reconhecimento</div></div>
+        <div class="bg-white p-3 rounded border"><div class="text-2xl font-semibold" data-testid="contador-regras">{{ resumo.regras_ativas }}</div><div class="text-xs text-gray-500">regras ativas</div></div>
+    </div>
+    <form method="get" action="/alertas/painel" class="flex flex-wrap items-center gap-3 text-sm" data-testid="filtros-painel">
+        <label for="f-situacao" class="text-gray-700">Situação</label>
+        <select id="f-situacao" name="situacao" class="border rounded px-2 py-1" onchange="this.form.submit()">
+            {% for valor, nome in (('', 'Em aberto'), ('ABERTA', 'Abertas'), ('RECONHECIDA', 'Reconhecidas'), ('NORMALIZADA', 'Normalizadas'), ('TODAS', 'Todas')) %}
+            <option value="{{ valor }}" {{ 'selected' if situacao == valor }}>{{ nome }}</option>{% endfor %}
+        </select>
+        <label for="f-severidade" class="text-gray-700">Severidade</label>
+        <select id="f-severidade" name="severidade" class="border rounded px-2 py-1" onchange="this.form.submit()">
+            <option value="">Todas</option>
+            {% for cod, nome in severidades.items() %}<option value="{{ cod }}" {{ 'selected' if severidade == cod|string }}>{{ nome }}</option>{% endfor %}
+        </select>
+        <label for="f-categoria" class="text-gray-700">Categoria</label>
+        <select id="f-categoria" name="categoria" class="border rounded px-2 py-1" onchange="this.form.submit()">
+            <option value="">Todas</option>
+            {% for c in categorias %}<option value="{{ c }}" {{ 'selected' if categoria == c }}>{{ c|capitalize }}</option>{% endfor %}
+        </select>
+    </form>
+    <div class="bg-white rounded-lg shadow-md border divide-y" data-testid="lista-ocorrencias">
+        {% for o in ocorrencias %}
+        <div class="p-4 flex items-start justify-between gap-4" data-testid="ocorrencia-{{ o.seq_ocorrencia_alerta }}">
+            <div class="space-y-1">
+                <div class="flex items-center gap-2 text-xs">
+                    <span class="px-2 py-0.5 rounded {% if o.num_severidade == 3 %}bg-red-100 text-red-700{% elif o.num_severidade == 2 %}bg-amber-100 text-amber-700{% else %}bg-blue-100 text-blue-700{% endif %}">{{ severidades[o.num_severidade] }}</span>
+                    <span class="px-2 py-0.5 rounded bg-gray-100 text-gray-700" data-testid="situacao-{{ o.seq_ocorrencia_alerta }}">{{ situacoes[o.cod_situacao] }}</span>
+                    <span class="text-gray-500">{{ o.regra.nom_regra }} — aberta em {{ o.dat_abertura.strftime('%d/%m/%Y %H:%M') }}</span>
+                </div>
+                <p class="text-sm text-gray-700">{{ o.txt_mensagem }}</p>
+            </div>
+            <a href="/alertas/ocorrencias/{{ o.seq_ocorrencia_alerta }}" class="px-2 py-1 border rounded text-sm shrink-0" data-testid="abrir-ocorrencia-{{ o.seq_ocorrencia_alerta }}">Detalhe</a>
+        </div>
+        {% else %}
+        <p class="p-6 text-sm text-gray-500" data-testid="sem-ocorrencias">Nenhuma ocorrência neste filtro.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

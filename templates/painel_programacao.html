@@ -1,0 +1,163 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R78–R82: painel da programação financeira #}
+{% set c = p.componentes %}
+{% macro valor(v) %}{% if v is none %}—{% else %}<span class="{{ 'text-red-700' if v < 0 else '' }}">{{ v | reais }}</span>{% endif %}{% endmacro %}
+<div class="space-y-4" data-testid="tela-painel-programacao">
+    <h2 class="text-2xl font-semibold text-gray-800">Programação financeira — análise</h2>
+    {% include '_abas_programacao.html' %}
+    <form method="get" action="/programacao-financeira/analise" class="flex items-end gap-3 text-sm" data-testid="filtro-painel">
+        <div><label for="f-mes-painel" class="block text-xs text-gray-600">Mês</label>
+            <input id="f-mes-painel" type="month" name="mes" value="{{ p.mes }}" class="border rounded px-2 py-1" data-testid="painel-mes"></div>
+        <button type="submit" class="px-3 py-2 border rounded" data-testid="painel-consultar">Consultar</button>
+        <span class="text-gray-500" data-testid="painel-posicao">{% if p.posicao %}posição da fila de {{ p.posicao.strftime('%d/%m/%Y') }}{% endif %} · corte {{ p.corte.strftime('%d/%m/%Y') }}</span>
+    </form>
+    {% if not p.posicao %}<p class="bg-amber-50 border border-amber-300 text-amber-900 p-3 rounded text-sm" data-testid="painel-sem-posicao">{{ msg_sem_posicao }}</p>{% endif %}
+    {% if p.aviso_repasses %}<p class="text-xs text-gray-600" data-testid="aviso-repasses">{{ p.aviso_repasses }}{% if tem_permissao(request, 'repasse.consultar') %} <a class="underline text-primary-600" href="/programacao-financeira/repasses">Repasses</a>{% endif %}</p>{% endif %}
+    {% if p.aviso_encerrado %}<p class="text-xs text-amber-800" data-testid="painel-mes-encerrado">{{ p.aviso_encerrado }}</p>{% endif %}
+
+    <h3 class="font-semibold text-gray-800">Resumo — sem fonte: o caixa é único</h3>
+    <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm" data-testid="cartoes-painel">
+        <div class="bg-white p-3 rounded-lg shadow border" data-testid="cartao-caixa"><span class="text-gray-500">Caixa do banco</span><br>
+            <b>{{ valor(c.caixa) }}</b><br><span class="text-xs text-gray-500">todas as contas em {{ c.data_referencia.strftime('%d/%m/%Y') }}{% if c.teto is not none %} · conta única {{ c.teto | reais }}{% endif %}</span>
+            {% for a in c.avisos %}<span class="block text-xs text-amber-700" data-testid="aviso-caixa">{{ a }}</span>{% endfor %}</div>
+        <div class="bg-white p-3 rounded-lg shadow border" data-testid="cartao-programado"><span class="text-gray-500">Total programado</span><br>
+            <b data-testid="valor-programado">{{ valor(p.total) }}</b><br><span class="text-xs text-gray-500">{{ p.quantidade }} documentos · disponíveis e com erro · conta única</span></div>
+        <div class="bg-white p-3 rounded-lg shadow border" data-testid="cartao-pendente"><span class="text-gray-500">Pendente de liberação</span><br>
+            <b data-testid="valor-pendente">{{ valor(p.pendente) }}</b><br><span class="text-xs text-gray-500">{{ p.quantidade_pendente }} documentos fora de lote</span></div>
+        <div class="bg-white p-3 rounded-lg shadow border" data-testid="cartao-liberado-mes"><span class="text-gray-500">Já liberado no mês</span><br>
+            <b data-testid="valor-liberado-mes">{{ valor(p.liberado_mes) }}</b><br><span class="text-xs text-gray-500">lotes aprovados no mês, sem o que foi anulado</span></div>
+        <div class="bg-white p-3 rounded-lg shadow border" data-testid="cartao-cobertura"><span class="text-gray-500">Cobertura da fila</span><br>
+            <b data-testid="valor-cobertura">{{ p.cobertura_texto }}</b><br><span class="text-xs text-gray-500">caixa do banco ÷ fila</span></div>
+        <div class="bg-white p-3 rounded-lg shadow border" data-testid="cartao-divida"><span class="text-gray-500">Dívida total (a pagar)</span><br>
+            <b data-testid="valor-divida">{{ valor(p.divida.total) if p.divida else '—' }}</b><br><span class="text-xs text-gray-500">{% if p.divida %}liquidado a pagar + restos a pagar processados · informativo{% else %}{{ p.msg_sem_execucao }}{% endif %}</span></div>
+        <div class="bg-white p-3 rounded-lg shadow border" data-testid="cartao-em-aberto"><span class="text-gray-500">Liberado em aberto</span><br>
+            <b data-testid="valor-em-aberto">{{ valor(c.liberado_aberto) }}</b><br><span class="text-xs text-gray-500">liberações confirmadas ainda não pagas · lotes pendentes {{ c.lotes_pendentes | reais }}</span></div>
+    </div>
+
+    {# desembolso R89: documentos com mais de um registro de liberação #}
+    <div class="bg-white p-3 rounded-lg shadow border text-sm {{ 'border-red-400' if p.duplicidades else '' }}" data-testid="cartao-duplicidades">
+        <span class="text-gray-500">Documentos com mais de um registro de liberação ({{ p.ano }})</span><br>
+        <b class="{{ 'text-red-700' if p.duplicidades else '' }}" data-testid="valor-duplicidades">{{ p.duplicidades }}</b>
+        <span class="text-xs text-gray-500">mesmo documento com mais de um registro na mesma fonte e classe (limite concedido em dobro) ·
+            <a class="underline" href="/programacao-financeira/analise/registros?ano={{ p.ano }}" data-testid="link-registros">ver registros</a></span>
+    </div>
+
+    {# desembolso R87/R88: conciliação da fila importada × gravada #}
+    {% set cc = p.conciliacao %}
+    <div class="bg-white p-4 rounded-lg shadow border text-sm" data-testid="conciliacao-painel">
+        <h3 class="font-semibold text-gray-800">Conciliação do dia {{ cc.data.strftime('%d/%m/%Y') if cc else '—' }}</h3>
+        {% if cc %}
+        <p data-testid="conciliacao-dia">importada {{ cc.qtd_importada }} itens ({{ cc.val_importada | reais }}) / gravada {{ cc.qtd_ativa }} itens ({{ cc.val_ativa | reais }}) · diferença {{ cc.diferenca | reais }}{% if cc.divergente %} <b class="text-red-700" data-testid="fila-divergente">· fila divergente</b>{% endif %}</p>
+        <p class="text-xs text-gray-500">sem data de programação: {{ cc.sem_programacao }} · tolerância {{ p.tolerancia | reais }} · a gravada inclui os documentos de outra conta, que o total programado não conta</p>
+        {% else %}<p class="text-gray-500" data-testid="conciliacao-sem-posicao">{{ p.msg_sem_posicao_periodo }}</p>{% endif %}
+        {% if tem_permissao(request, 'param_desembolso.manter') %}
+        <form method="post" action="/programacao-financeira/analise/tolerancia" class="flex items-end gap-2 mt-2" data-testid="form-tolerancia">
+            <input type="hidden" name="mes" value="{{ p.mes }}">
+            <div><label for="f-tolerancia" class="block text-xs text-gray-600">Tolerância de valor (R$)</label>
+                <input id="f-tolerancia" name="tolerancia" maxlength="20" value="{{ ('%.2f' % p.tolerancia).replace('.', ',') }}" class="border rounded px-2 py-1" data-testid="tolerancia"></div>
+            <button type="submit" class="px-2 py-1 border rounded" data-testid="definir-tolerancia">Definir</button>
+        </form>
+        {% endif %}
+        <details class="mt-2" id="conciliacoes-mes"><summary class="cursor-pointer text-primary-600">Posições do mês ({{ p.conciliacoes_mes | length }})</summary>
+            <table class="min-w-full mt-1" data-testid="conciliacoes-mes"><thead class="text-left text-xs text-gray-600"><tr><th class="p-1">Posição</th><th class="p-1 text-right">Importada</th><th class="p-1 text-right">Gravada</th><th class="p-1 text-right">Diferença</th><th class="p-1 text-right">Sem programação</th><th class="p-1">Situação</th></tr></thead>
+            <tbody>{% for c in p.conciliacoes_mes %}<tr class="border-t" data-testid="conciliacao-{{ c.data.isoformat() }}"><td class="p-1">{{ c.data.strftime('%d/%m/%Y') }}</td><td class="p-1 text-right">{{ c.qtd_importada }} · {{ c.val_importada | reais }}</td><td class="p-1 text-right">{{ c.qtd_ativa }} · {{ c.val_ativa | reais }}</td><td class="p-1 text-right">{{ c.diferenca | reais }}</td><td class="p-1 text-right">{{ c.sem_programacao }}</td><td class="p-1">{% if c.divergente %}<span class="text-red-700">fila divergente</span>{% endif %}</td></tr>{% else %}<tr><td class="p-1 text-gray-500" colspan="6">{{ p.msg_sem_posicao_periodo }}</td></tr>{% endfor %}</tbody></table>
+        </details>
+    </div>
+
+    <div class="bg-white p-4 rounded-lg shadow border text-sm" data-testid="projecao-painel">
+        <h3 class="font-semibold text-gray-800">Projeção do mês (mensal)</h3>
+        {% if p.projecao %}
+        <p class="text-lg"><b data-testid="valor-projecao">{{ valor(p.projecao.valor) }}</b></p>
+        <p data-testid="projecao-linha-1">caixa {{ c.caixa | reais }} − a pagar do previsto {{ p.projecao.restante | reais }} − atrasadas {{ p.projecao.atrasadas | reais }}</p>
+        <p class="text-xs text-gray-500" data-testid="projecao-linha-2">a pagar do previsto = previsto {{ p.projecao.previsto | reais }} − pago {{ p.projecao.pago | reais }} (nunca abaixo de zero)</p>
+        {% else %}<p class="text-gray-500" data-testid="projecao-sem-programacao">—<br>{{ p.aviso_projecao }}</p>{% endif %}
+    </div>
+
+    <div class="bg-white p-4 rounded-lg shadow border text-sm overflow-x-auto" data-testid="faixas-painel">
+        <h3 class="font-semibold text-gray-800">Fila por data de programação — {% if p.dias %}dias de pagamento {{ p.dias | join(', ') }}{% else %}dias de pagamento não definidos{% endif %}; programação anterior à posição é atraso</h3>
+        <table class="min-w-full mt-2"><thead class="text-left text-xs text-gray-600"><tr><th class="p-1">Faixa</th><th class="p-1 text-right">Documentos</th><th class="p-1 text-right">Valor</th></tr></thead>
+        <tbody>{% for f in p.faixas %}<tr class="border-t" data-testid="faixa-{{ f.chave }}"><td class="p-1">{% if f.ate %}<a class="text-primary-600 underline" data-testid="link-faixa-{{ f.chave }}" href="/programacao-financeira/fila?posicao={{ p.posicao.isoformat() }}{% if f.de %}&amp;programacao_de={{ f.de.isoformat() }}{% endif %}&amp;programacao_ate={{ f.ate.isoformat() }}">{{ f.rotulo }}</a>{% else %}{{ f.rotulo }}{% endif %}</td><td class="p-1 text-right">{{ f.quantidade }} documentos</td><td class="p-1 text-right">{{ f.valor | reais }}</td></tr>{% endfor %}</tbody></table>
+        {% if tem_permissao(request, 'param_desembolso.manter') %}
+        <form method="post" action="/programacao-financeira/analise/dias-pagamento" class="flex items-end gap-2 mt-3" data-testid="form-dias-pagamento">
+            <input type="hidden" name="mes" value="{{ p.mes }}">
+            <div><label for="f-dias" class="block text-xs text-gray-600">Dias de pagamento (até 6, separados por vírgula)</label>
+                <input id="f-dias" name="dias" maxlength="30" value="{{ p.dias | join(', ') }}" class="border rounded px-2 py-1" data-testid="dias-pagamento"></div>
+            <button type="submit" class="px-2 py-1 border rounded" data-testid="definir-dias-pagamento">Definir</button>
+        </form>
+        {% endif %}
+        <h4 class="font-semibold text-gray-800 mt-4">Próximos dias — programação de hoje em diante</h4>
+        <table class="min-w-full mt-1" data-testid="proximos-dias"><tbody>{% for f in p.proximos %}<tr class="border-t"><td class="p-1">{{ f.rotulo }}</td><td class="p-1 text-right">{{ f.quantidade }} documentos</td><td class="p-1 text-right">{{ f.valor | reais }}</td></tr>{% else %}<tr><td class="p-1 text-gray-500">Nenhum documento programado de hoje em diante.</td></tr>{% endfor %}</tbody></table>
+    </div>
+
+    <div class="bg-white p-4 rounded-lg shadow border text-sm overflow-x-auto" data-testid="grupos-painel">
+        <h3 class="font-semibold text-gray-800">Fila por classe de obrigação — obrigatórias primeiro</h3>
+        {% if p.posicao and p.quantidade %}
+        <table class="min-w-full mt-2"><thead class="text-left text-xs text-gray-600"><tr><th class="p-1">Grupo / classe</th><th class="p-1 text-right">Documentos</th><th class="p-1 text-right">Valor</th></tr></thead>
+        <tbody>{% for g in p.grupos %}
+            <tr class="border-t font-semibold" data-testid="grupo-{{ g.chave }}"><td class="p-1">{{ g.nome }}</td><td class="p-1 text-right">{{ g.quantidade }}</td><td class="p-1 text-right">{{ g.valor | reais }}</td></tr>
+            {% for f in g.classes %}<tr data-testid="classe-{{ g.chave }}-{{ f.chave }}"><td class="p-1 pl-4 {{ 'text-amber-700' if f.chave == 'NAO_CLASSIFICADA' else '' }}"><a class="underline" data-testid="link-classe-{{ g.chave }}-{{ f.chave }}" href="/programacao-financeira/fila?posicao={{ p.posicao.isoformat() }}&amp;classe={{ f.chave | urlencode }}">{{ f.rotulo }}</a></td><td class="p-1 text-right">{{ f.quantidade }}</td><td class="p-1 text-right">{{ f.valor | reais }}</td></tr>{% endfor %}
+        {% endfor %}
+            <tr class="border-t font-semibold"><td class="p-1">Total da fila</td><td class="p-1 text-right">{{ p.quantidade }}</td><td class="p-1 text-right">{{ p.total | reais }}</td></tr></tbody></table>
+        {% elif p.posicao %}<p class="text-gray-500" data-testid="fila-vazia">Fila vazia na posição selecionada.</p>{% endif %}
+    </div>
+    {# desembolso R83: dívida total #}
+    <div class="bg-white p-4 rounded-lg shadow border text-sm" data-testid="bloco-divida">
+        {% if p.divida %}
+        <h3 class="font-semibold text-gray-800">Dívida total — liquidado a pagar + restos a pagar processados, movimentos até {{ p.divida.data.strftime('%d/%m/%Y') if p.divida.data else '—' }} · informativa, fora da trava</h3>
+        <table class="mt-2"><tbody>
+            <tr><td class="p-1">Liquidado a pagar (exercício)</td><td class="p-1 text-right" data-testid="divida-exercicio">{{ valor(p.divida.exercicio) }}</td></tr>
+            <tr><td class="p-1">Restos a pagar processados</td><td class="p-1 text-right" data-testid="divida-restos">{{ valor(p.divida.restos) }}</td></tr>
+            <tr class="border-t font-semibold"><td class="p-1">Total</td><td class="p-1 text-right">{{ valor(p.divida.total) }}</td></tr></tbody></table>
+        {% else %}<h3 class="font-semibold text-gray-800">Dívida total</h3><p class="text-gray-500">{{ p.msg_sem_execucao }}</p>{% endif %}
+    </div>
+
+    {# desembolso R84/R86: detalhe órgão × fonte — as quatro combinações saem do servidor #}
+    {% set pode_liberar = tem_permissao(request, 'lote_documento.incluir') %}
+    {% macro linha_detalhe(l, visao, conjunto) %}
+        <tr class="border-t" data-testid="detalhe-{{ visao }}-{{ conjunto }}-{{ l.cod_orgao if visao == 'orgao' else 'x' }}-{{ l.rotulo_fonte }}">
+            {% if visao == 'orgao' %}<td class="p-1">{{ l.cod_orgao }}</td>{% endif %}<td class="p-1">{{ l.rotulo_fonte }}</td>
+            <td class="p-1 text-right">{{ l.quantidade }}</td><td class="p-1 text-right">{{ l.fila | reais }}</td><td class="p-1 text-right">{{ l.previsto | reais }}</td>
+            <td class="p-1 text-right">{{ l.pago | reais }}</td><td class="p-1 text-right">{{ l.aberto | reais }}</td><td class="p-1 text-right">{{ (l.divida | reais) if l.divida is not none else '—' }}</td>
+            {% if visao == 'orgao' %}<td class="p-1">{% if pode_liberar and l.liberavel %}<a class="text-primary-600 underline whitespace-nowrap" data-testid="liberar-{{ l.cod_orgao }}-{{ l.rotulo_fonte }}" href="/programacao-financeira/fila?posicao={{ p.posicao.isoformat() }}&amp;orgao={{ l.cod_orgao }}{% for f in l.textos_fonte | sort %}&amp;fonte={{ f | urlencode }}{% endfor %}&amp;situacao=D">Liberar ({{ l.selecionaveis }})</a>{% endif %}</td>{% endif %}
+        </tr>
+    {% endmacro %}
+    {% macro linha_total(t, visao, conjunto) %}
+        <tr class="border-t font-semibold" data-testid="total-{{ visao }}-{{ conjunto }}">
+            <td class="p-1" {{ 'colspan=2' if visao == 'orgao' else '' }}>Total ({{ t.orgaos if visao == 'orgao' else t.linhas }} {{ 'órgãos' if visao == 'orgao' else 'fontes' }})</td>
+            <td class="p-1 text-right">{{ t.quantidade }}</td><td class="p-1 text-right">{{ t.fila | reais }}</td><td class="p-1 text-right">{{ t.previsto | reais }}</td>
+            <td class="p-1 text-right">{{ t.pago | reais }}</td><td class="p-1 text-right">{{ t.aberto | reais }}</td><td class="p-1 text-right">{{ (t.divida | reais) if t.divida is not none else '—' }}</td>{% if visao == 'orgao' %}<td></td>{% endif %}
+        </tr>
+    {% endmacro %}
+    <div class="bg-white p-4 rounded-lg shadow border text-sm overflow-x-auto" data-testid="detalhe-painel">
+        <div class="flex flex-wrap items-center gap-3">
+            <button type="button" class="px-2 py-1 border rounded" data-visao="orgao" aria-pressed="true" data-testid="visao-orgao">Por órgão e fonte</button>
+            <button type="button" class="px-2 py-1 border rounded" data-visao="fonte" aria-pressed="false" data-testid="visao-fonte">Por fonte</button>
+            <label class="flex items-center gap-1"><input type="checkbox" id="so-com-fila" checked data-testid="so-com-fila"> Só órgão × fonte com documento na fila</label>
+        </div>
+        {% for visao, conjuntos in (('orgao', (('fila', p.detalhe | selectattr('quantidade') | list, p.total_detalhe_fila), ('todas', p.detalhe, p.total_detalhe))),
+                                     ('fonte', (('fila', p.detalhe_fonte_fila, p.total_fonte_fila), ('todas', p.detalhe_fonte, p.total_fonte)))) %}
+        <div class="mt-2" data-visao-bloco="{{ visao }}" {{ 'hidden' if visao == 'fonte' }} data-testid="detalhe-{{ visao }}">
+            <h3 class="font-semibold text-gray-800">{% if visao == 'orgao' %}Detalhe por órgão × fonte — Liberar abre a fila com os documentos da linha{% else %}Detalhe por fonte — consolidado de todos os órgãos; somente leitura, para liberar use Por órgão e fonte{% endif %}</h3>
+            {% for conjunto, linhas, total in conjuntos %}
+            <div data-conjunto="{{ conjunto }}" {{ 'hidden' if conjunto == 'todas' }} data-testid="detalhe-{{ visao }}-{{ conjunto }}">
+            {% if linhas %}
+            <table class="min-w-full mt-1"><thead class="text-left text-xs text-gray-600"><tr>{% if visao == 'orgao' %}<th class="p-1">Órgão</th>{% endif %}<th class="p-1">Fonte</th><th class="p-1 text-right">Documentos na fila</th><th class="p-1 text-right">Fila</th><th class="p-1 text-right">Previsto (mês)</th><th class="p-1 text-right">Pago no mês</th><th class="p-1 text-right">Liberado em aberto</th><th class="p-1 text-right">Dívida total</th>{% if visao == 'orgao' %}<th class="p-1"></th>{% endif %}</tr></thead>
+            <tbody>{% for l in linhas %}{{ linha_detalhe(l, visao, conjunto) }}{% endfor %}</tbody>
+            <tfoot>{{ linha_total(total, visao, conjunto) }}</tfoot></table>
+            {% else %}<p class="text-gray-500">Sem fila na posição selecionada.</p>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endfor %}
+    </div>
+
+    {# desembolso R85: dez maiores credores #}
+    <div class="bg-white p-4 rounded-lg shadow border text-sm overflow-x-auto" data-testid="credores-painel">
+        <h3 class="font-semibold text-gray-800">Dez maiores credores da fila</h3>
+        <table class="min-w-full mt-1"><tbody>{% for c in p.credores %}<tr class="border-t" data-testid="credor-{{ loop.index }}"><td class="p-1">{{ c.credor or 'sem credor' }}</td><td class="p-1">{{ c.nome }}</td><td class="p-1 text-right">{{ c.quantidade }} documentos</td><td class="p-1 text-right">{{ c.valor | reais }}</td></tr>{% else %}<tr><td class="p-1 text-gray-500">Sem fila na posição selecionada.</td></tr>{% endfor %}</tbody></table>
+    </div>
+    {% if tem_permissao(request, 'relatorio_analitico_desembolso.emitir') %}<p class="text-sm"><a class="text-primary-600 underline" href="/relatorios/analitico-desembolso" data-testid="link-analitico">Analítico do desembolso (liberado × pago)</a></p>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/painel_programacao.js') }}"></script>{% endblock %}

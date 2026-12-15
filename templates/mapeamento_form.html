@@ -1,0 +1,540 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="flex items-center mb-6">
+    <a href="{{ url_for('mapeamentos') }}" class="text-gray-500 hover:text-gray-700">
+        <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+    </a>
+    <h2 class="text-2xl font-bold text-gray-800 ml-4">
+        {{ 'Editar Mapeamento' if mapeamento else 'Novo Mapeamento' }}
+    </h2>
+</div>
+
+{# inclusão e alteração em rotas próprias, cada uma com a sua permissão (R11) #}
+<form method="post" action="{{ url_for('mapeamento_alterar', seq_mapeamento=mapeamento.seq_mapeamento) if mapeamento else url_for('mapeamento_salvar') }}"
+    data-testid="mapeamento-form" class="space-y-6">
+    {% if mapeamento %}
+    <input type="hidden" name="seq_mapeamento" value="{{ mapeamento.seq_mapeamento }}">
+    {% endif %}
+    {# itens repetíveis viajam como um hidden com JSON — padrão json_layout_raw #}
+    <input type="hidden" name="itens_raw" id="itens-raw">
+    {# confirmações já dadas (sobreposição R36, itens R43): viajam juntas no reenvio #}
+    <input type="hidden" name="confirmado" id="campo-confirmado" value="{{ 'true' if confirmado else '' }}">
+    <input type="hidden" name="confirmado_itens" id="campo-confirmado-itens" value="{{ 'true' if confirmado_itens else '' }}">
+
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+        <h3 class="font-bold text-gray-800 mb-4">Cabeçalho</h3>
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Ano</label>
+                {# exercício e sistema são a chave do mapeamento: fixos na
+                   edição (R22) — o serviço também confere #}
+                <input type="number" name="num_ano_exercicio" required
+                    data-testid="campo-ano"
+                    class="w-full border rounded px-3 py-2{% if mapeamento %} bg-gray-100{% endif %}"
+                    value="{{ cabecalho.num_ano_exercicio }}"
+                    {% if mapeamento %}readonly title="O exercício não muda depois da inclusão"{% endif %}>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Sistema de Origem</label>
+                {% if mapeamento %}
+                {# `disabled` não é enviado: o valor viaja no oculto #}
+                <input type="hidden" name="seq_sistema_origem" value="{{ mapeamento.seq_sistema_origem }}">
+                {% endif %}
+                <select {% if not mapeamento %}name="seq_sistema_origem"{% endif %} id="campo-origem" data-testid="campo-origem"
+                    class="w-full border rounded px-3 py-2{% if mapeamento %} bg-gray-100{% endif %}"
+                    {% if mapeamento %}disabled title="O sistema de origem não muda depois da inclusão"{% endif %}>
+                    {% for s in sistemas %}
+                    <option value="{{ s.seq_sistema_origem }}"
+                        {% if cabecalho.seq_sistema_origem == s.seq_sistema_origem %}selected{% endif %}>
+                        {{ s.txt_sigla }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Descrição</label>
+                <input type="text" name="dsc_mapeamento" required
+                    data-testid="campo-descricao" class="w-full border rounded px-3 py-2"
+                    value="{{ cabecalho.dsc_mapeamento }}">
+            </div>
+        </div>
+    </div>
+
+    {% if aviso_itens %}
+    {# retirar/inativar/trocar item com automáticos pede confirmação #}
+    <div class="bg-amber-50 border border-amber-300 rounded-xl p-4 text-sm text-amber-900"
+        data-testid="faixa-inativar-itens">
+        <p class="font-semibold">{{ aviso_itens }}</p>
+        <p class="mt-1 text-xs">Reativar o item depois exige nova reconstrução: os lançamentos voltam na carga seguinte.</p>
+        <div class="flex gap-2 mt-3">
+            <button type="button" onclick="this.closest('[data-testid=faixa-inativar-itens]').remove()"
+                class="px-3 py-1 border rounded bg-white">Voltar</button>
+            <button type="button" data-testid="confirmar-inativar-itens"
+                onclick="document.getElementById('campo-confirmado-itens').value='true'; this.form.requestSubmit()"
+                class="px-3 py-1 rounded bg-amber-600 text-white">Continuar</button>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if aviso_sobreposicao %}
+    {# R36/R37: só avisa — "Continuar" reenvia o formulário com confirmado=true #}
+    <div class="bg-amber-50 border border-amber-300 rounded-xl p-4 text-sm text-amber-900"
+        data-testid="faixa-sobreposicao">
+        {% if aviso_sobreposicao.indisponivel %}
+        <p class="font-semibold">{{ aviso_sobreposicao.mensagem }}</p>
+        {% else %}
+        <p class="font-bold">Regras sobrepostas</p>
+        <p class="mb-2">Confira antes de salvar.</p>
+        {% for par in aviso_sobreposicao.pares %}
+        <p data-testid="par-sobreposicao">{{ par.qualificador_verificado }}: Esta regra pega {{ par.linhas }} lançamentos que já estão em '{{ par.qualificador_existente }}' ({{ par.valor }}).</p>
+        {% endfor %}
+        <p class="mt-2 text-xs">Amostra: {{ aviso_sobreposicao.inicio_br }} a {{ aviso_sobreposicao.fim_br }}.</p>
+        <p class="mt-1">No processamento, as linhas que casam com mais de um item ficam em erro e não geram lançamento até que a sobreposição seja resolvida.</p>
+        <p class="mt-2 font-semibold">Deseja continuar?</p>
+        {% endif %}
+        <div class="flex gap-2 mt-3">
+            <button type="button" data-testid="voltar-sobreposicao"
+                onclick="this.closest('[data-testid=faixa-sobreposicao]').remove()"
+                class="px-3 py-1 border rounded bg-white">Voltar</button>
+            {# não é submit: Enter num campo não pode "continuar" sem o clique #}
+            <button type="button" data-testid="confirmar-sobreposicao"
+                onclick="document.getElementById('campo-confirmado').value='true'; this.form.requestSubmit()"
+                class="px-3 py-1 rounded bg-amber-600 text-white">Continuar</button>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-gray-800">Itens</h3>
+            {% if pode_validar %}
+            <button type="button" data-testid="validar-todos" onclick="validarTodos()"
+                class="text-xs px-2 py-1 border rounded ml-auto mr-3">Validar todos</button>
+            {% endif %}
+            <button type="button" data-testid="add-item" onclick="addItem()"
+                class="text-blue-600 hover:text-blue-800 text-sm font-semibold flex items-center gap-1">
+                <i data-lucide="plus" class="w-4 h-4"></i> Adicionar item
+            </button>
+        </div>
+        <p class="text-xs text-gray-600 mb-2" data-testid="validacao-geral"></p>
+        <div id="itens" class="space-y-4"></div>
+    </div>
+
+    <div class="flex justify-end gap-2">
+        <a href="{{ url_for('mapeamentos') }}" class="px-4 py-2 rounded border">Cancelar</a>
+        <button type="submit" data-testid="salvar-mapeamento"
+            class="px-4 py-2 rounded bg-blue-600 text-white font-bold">Salvar</button>
+    </div>
+</form>
+
+{# Estado das regras: quem decide builder × avançado é o SERVIDOR, usando o
+   mesmo parser da gramática (services/regra/builder.py::regra_para_builder). #}
+<script type="application/json" id="regras-estado">{{ itens | tojson }}</script>
+<script>
+    const ITENS_SALVOS = JSON.parse(document.getElementById('regras-estado').textContent);
+    const TERMOS = {{ termos | tojson }};
+    const OPERADORES = {{ operadores | tojson }};
+    // conferir é para quem inclui ou altera, e não em exercício fechado
+    const PODE_VALIDAR = {{ 'true' if pode_validar else 'false' }};
+    // TODAS as folhas (receita E despesa): a classificação vem do
+    // qualificador do item, não de um tipo do cabeçalho
+    const QUALIF = {{ qualificadores_folha | map(attribute='seq_qualificador') | list | tojson }};
+    const QUALIF_ROTULO = {
+        {% for q in qualificadores_folha %}{{ q.seq_qualificador }}: {{ (q.num_qualificador ~ ' — ' ~ q.dsc_qualificador ~ ('' if q.ind_status == 'A' else ' (inativo)')) | tojson }},{% endfor %}
+    };
+
+    function opcoesQualificador(selecionado) {
+        return QUALIF.map(seq =>
+            `<option value="${seq}" ${String(seq) === String(selecionado) ? 'selected' : ''}>${escHtml(QUALIF_ROTULO[seq])}</option>`
+        ).join('');
+    }
+    const opcoesTermo = (sel) => TERMOS.map(t =>
+        `<option value="${escHtml(t.nom_termo)}" ${t.nom_termo === sel ? 'selected' : ''}>${escHtml(t.nom_termo)}</option>`).join('');
+    const opcoesOperador = (sel) => OPERADORES.map(o =>
+        `<option value="${escHtml(o.valor)}" ${o.valor === sel ? 'selected' : ''}>${escHtml(o.rotulo)}</option>`).join('');
+
+    function addLinhaRegra(item, linha) {
+        const tbody = item.querySelector('.regra-linhas');
+        const tr = document.createElement('tr');
+        tr.className = 'regra-linha';
+        tr.dataset.testid = 'regra-linha';
+        tr.innerHTML = `
+            <td class="pr-2 py-1 text-xs whitespace-nowrap"><label title="Negar a condição (ex.: não é nulo = preenchido)">
+                <input type="checkbox" class="l-negar" data-testid="regra-negar"
+                    ${linha && linha.negar ? 'checked' : ''}> não</label></td>
+            <td class="pr-2 py-1"><select class="l-termo border rounded px-2 py-1 text-sm w-full"
+                data-testid="regra-termo">${opcoesTermo(linha && linha.nom_termo)}</select></td>
+            <td class="pr-2 py-1"><select class="l-operador border rounded px-2 py-1 text-sm w-full"
+                data-testid="regra-operador">${opcoesOperador(linha && linha.operador)}</select></td>
+            <td class="pr-2 py-1"><input class="l-valor border rounded px-2 py-1 text-sm w-full"
+                data-testid="regra-valor"
+                placeholder="valor" value="${linha ? escHtml(String(linha.valor)) : ''}"></td>
+            <td class="py-1"><button type="button" class="text-red-500 text-xs"
+                data-testid="remover-condicao"
+                onclick="this.closest('tr').remove()">remover</button></td>`;
+        tbody.appendChild(tr);
+        const operador = tr.querySelector('.l-operador');
+        operador.addEventListener('change', () => ajustarValor(tr));
+        ajustarValor(tr);
+    }
+
+    // `é nulo` não leva valor (campo desabilitado com '---')
+    const SEM_VALOR = ['NULO'];
+    const TEXTUAIS = ['COMECA_COM', 'CONTEM', 'TERMINA_COM'];
+    function ajustarValor(tr) {
+        const semValor = SEM_VALOR.includes(tr.querySelector('.l-operador').value);
+        const valor = tr.querySelector('.l-valor');
+        valor.disabled = semValor;
+        valor.placeholder = semValor ? '---' : 'valor';
+        if (semValor) valor.value = '';
+    }
+
+    function addItem(dados) {
+        const cont = document.getElementById('itens');
+        const div = document.createElement('div');
+        div.className = 'item-mapeamento border rounded-lg p-4 bg-gray-50';
+        div.dataset.testid = 'item-mapeamento';
+        div.dataset.modo = (dados && dados.modo) || 'builder';
+        if (dados && dados.seq_item_mapeamento) div.dataset.seq = dados.seq_item_mapeamento;
+        div.dataset.status = (dados && dados.ind_status) || 'A';
+        div.innerHTML = `
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+                <div class="md:col-span-2">
+                    <label class="block text-xs font-medium text-gray-600 mb-1">Qualificador (folha)</label>
+                    <select class="i-qualificador border rounded px-2 py-1 text-sm w-full"
+                        data-testid="item-qualificador">${opcoesQualificador(dados && dados.seq_qualificador)}</select>
+                </div>
+                <div class="flex items-end gap-3">
+                    <label class="flex items-center gap-2 text-sm text-gray-700">
+                        <input type="checkbox" class="i-inversao" data-testid="item-inversao"
+                            ${dados && dados.ind_inversao_sinal === '1' ? 'checked' : ''}> Inverter sinal
+                    </label>
+                    ${(dados && dados.ind_status === 'I') ? `<span class="i-inativo text-xs px-2 py-0.5 rounded bg-gray-200 text-gray-600"
+                        data-testid="item-inativo">Inativo</span>
+                    <button type="button" class="i-ativar text-green-700 text-xs font-semibold" data-testid="item-ativar"
+                        title="Reativar o item: ele passa pelas regras do item ativo ao salvar e é refeito pela próxima carga">Ativar</button>` : ''}
+                    <button type="button" class="text-red-500 text-xs ml-auto"
+                        data-testid="remover-item" onclick="this.closest('.item-mapeamento').remove()">remover item</button>
+                </div>
+            </div>
+
+            <div class="modo-builder ${(dados && dados.modo) === 'avancado' ? 'hidden' : ''}">
+                <table class="w-full text-sm mb-2"><tbody class="regra-linhas"></tbody></table>
+                <div class="flex items-center gap-3">
+                    <button type="button" class="text-blue-600 text-xs font-semibold"
+                        data-testid="add-condicao">+ condição</button>
+                    <label class="text-xs text-gray-600">unir com
+                        <select class="i-conectivo border rounded px-1 py-0.5 text-xs ml-1">
+                            <option value="e">e</option><option value="ou">ou</option>
+                        </select></label>
+                    <button type="button" class="text-gray-600 text-xs underline ml-auto"
+                        data-testid="ir-avancado">modo avançado</button>
+                </div>
+            </div>
+
+            <div class="modo-avancado ${(dados && dados.modo) === 'avancado' ? '' : 'hidden'}">
+                <textarea class="i-regra border rounded px-2 py-1 text-sm w-full font-mono" rows="2"
+                    data-testid="item-regra" placeholder="Ex.: Natureza começa com '1112' e não (Valor > 100)">${dados && dados.txt_regra ? escHtml(dados.txt_regra) : ''}</textarea>
+                <button type="button" class="text-gray-600 text-xs underline mt-1"
+                    data-testid="ir-builder">voltar ao builder</button>
+            </div>
+
+            <div class="flex items-center gap-3 mt-3">
+                ${PODE_VALIDAR ? `<button type="button" class="text-xs px-2 py-1 border rounded"
+                    data-testid="validar-regra">Validar</button>
+                <select class="i-mes border rounded px-1 py-0.5 text-xs hidden" data-testid="item-mes"></select>` : ''}
+                <span class="i-resultado text-xs text-gray-600" data-testid="regra-resultado"></span>
+            </div>
+            <div class="i-detalhe text-xs text-gray-700 mt-2" data-testid="regra-detalhe"></div>`;
+        cont.appendChild(div);
+
+        div.querySelector('[data-testid="add-condicao"]').onclick = () => addLinhaRegra(div, null);
+        const ativar = div.querySelector('.i-ativar');
+        if (ativar) ativar.onclick = () => {
+            div.dataset.status = 'A';
+            div.querySelector('.i-inativo').remove();
+            ativar.remove();
+        };
+        div.querySelector('[data-testid="ir-avancado"]').onclick = () => trocarModo(div, 'avancado');
+        div.querySelector('[data-testid="ir-builder"]').onclick = () => trocarModo(div, 'builder');
+        if (PODE_VALIDAR) {
+            div.querySelector('[data-testid="validar-regra"]').onclick = () => conferir(div);
+            div.querySelector('.i-mes').onchange = (ev) => conferir(div, ev.target.value);
+        }
+
+        if (dados && dados.conectivo) div.querySelector('.i-conectivo').value = dados.conectivo;
+        const linhas = (dados && dados.linhas) || [];
+        if (linhas.length) linhas.forEach(l => addLinhaRegra(div, l));
+        else if (div.dataset.modo === 'builder') addLinhaRegra(div, null);
+        return div;
+    }
+
+    function trocarModo(item, modo) {
+        if (modo === 'avancado') {
+            // leva o que está no builder para o texto (o texto é a verdade)
+            const txt = textoDoBuilder(item);
+            if (txt !== null) item.querySelector('.i-regra').value = txt;
+        }
+        item.dataset.modo = modo;
+        item.querySelector('.modo-builder').classList.toggle('hidden', modo !== 'builder');
+        item.querySelector('.modo-avancado').classList.toggle('hidden', modo === 'builder');
+    }
+
+    function textoDoBuilder(item) {
+        const conectivo = item.querySelector('.i-conectivo').value;
+        const partes = [];
+        for (const tr of item.querySelectorAll('.regra-linha')) {
+            const termo = tr.querySelector('.l-termo').value;
+            const op = tr.querySelector('.l-operador').value;
+            const valor = tr.querySelector('.l-valor').value.trim();
+            const negar = tr.querySelector('.l-negar').checked;
+            const semValor = SEM_VALOR.includes(op);
+            if (!termo || (!valor && !semValor)) continue;
+            if (valor.includes("'")) {
+                mostrar(item, "O valor não pode conter apóstrofo", true);
+                return null;
+            }
+            const rotulo = (OPERADORES.find(o => o.valor === op) || {}).rotulo;
+            let parte;
+            if (semValor) {
+                parte = `${termo} ${rotulo}`;
+            } else if (op === 'EM') {
+                const lista = valor.split(',').map(v => literal(v.trim())).filter(Boolean).join(', ');
+                parte = `${termo} em (${lista})`;
+            } else {
+                // operador textual: sempre texto (zero à esquerda conta)
+                parte = `${termo} ${rotulo} ${TEXTUAIS.includes(op) ? `'${valor}'` : literal(valor)}`;
+            }
+            partes.push(negar ? `não ${parte}` : parte);
+        }
+        return partes.join(` ${conectivo} `);
+    }
+
+    const literal = (v) => (v !== '' && !isNaN(Number(v))) ? v : `'${v}'`;
+
+    function regraDoItem(item) {
+        return item.dataset.modo === 'avancado'
+            ? item.querySelector('.i-regra').value.trim()
+            : textoDoBuilder(item);
+    }
+
+    function mostrar(item, msg, erro) {
+        const el = item.querySelector('.i-resultado');
+        el.textContent = msg;
+        el.className = `i-resultado text-xs ${erro ? 'text-red-600' : 'text-green-700'}`;
+    }
+
+    // ---- conferência da regra (automacao-lancamentos R29–R33) ------------
+    const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+        'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    const mesExtenso = (aaaaMm) => {
+        const [a, m] = aaaaMm.split('-');
+        return `${NOMES_MES[Number(m) - 1]} de ${a}`;
+    };
+    const inicial = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    const reais = (v) => 'R$ ' + Number(v).toLocaleString('pt-BR',
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dataBr = (iso) => iso ? iso.split('-').reverse().join('/') : '';
+
+    // o item cuja regra não pôde ser montada (apóstrofo) vai vazio: o servidor o
+    // deixa fora da sobreposição e só ELE é marcado inválido
+    function itensDaTela() {
+        const itens = [];
+        for (const item of document.querySelectorAll('.item-mapeamento')) {
+            const txt = item.dataset.modo === 'avancado'
+                ? item.querySelector('.i-regra').value.trim() : textoDoBuilderQuieto(item);
+            itens.push({
+                seq_qualificador: Number(item.querySelector('.i-qualificador').value),
+                txt_regra: txt === null ? '' : txt,
+                ind_inversao_sinal: item.querySelector('.i-inversao').checked ? '1' : '0',
+                ind_status: item.dataset.status || 'A',
+            });
+        }
+        return itens;
+    }
+
+    function preencherMeses(item, d) {
+        const sel = item.querySelector('.i-mes');
+        const ano = document.querySelector('[data-testid="campo-ano"]').value;
+        sel.innerHTML = '';
+        for (let m = 1; m <= 12; m++) {
+            const valor = `${ano}-${String(m).padStart(2, '0')}`;
+            const opt = document.createElement('option');
+            opt.value = valor;
+            opt.textContent = inicial(mesExtenso(valor));
+            if (!d.meses_com_dados.includes(m)) { opt.disabled = true; opt.title = 'Sem dados na staging'; }
+            sel.appendChild(opt);
+        }
+        if (d.mes) sel.value = d.mes;
+        sel.classList.remove('hidden');
+    }
+
+    function linha(pai, texto, testid) {
+        const p = document.createElement('p');
+        p.textContent = texto;
+        if (testid) p.dataset.testid = testid;
+        pai.appendChild(p);
+    }
+
+    function mostrarDetalhe(item, d) {
+        const el = item.querySelector('.i-detalhe');
+        el.innerHTML = '';
+        if (d.situacao !== 'VALIDA') return;
+        if (d.sem_dados) {
+            if (d.ultima_carga) linha(el, `Staging carregada em ${dataBr(d.ultima_carga)}.`, 'regra-ultima-carga');
+            return;
+        }
+        const mes = mesExtenso(d.mes);
+        if (d.sobreposicoes.length) {
+            d.sobreposicoes.forEach(s => linha(el,
+                `Sobreposição: ${s.linhas} registro(s) em comum com ${s.qualificador_existente} (${reais(s.valor)}).`,
+                'regra-sobreposicao'));
+        } else if (d.quantidade) {
+            linha(el, `Sem sobreposição com outros itens em ${mes}.`, 'regra-sem-sobreposicao');
+        }
+        if (d.amostra.length) {
+            linha(el, d.amostra.length === 1 ? 'Amostra: o registro de maior valor'
+                : `Amostra: os ${d.amostra.length} registros de maior valor`);
+            const tab = document.createElement('table');
+            tab.className = 'w-full text-xs border mt-1';
+            tab.dataset.testid = 'regra-amostra';
+            tab.innerHTML = '<thead><tr class="bg-gray-100"><th class="text-left px-1">Data</th>'
+                + '<th class="text-right px-1">Valor</th><th class="text-left px-1">Atributos</th></tr></thead>';
+            const corpo = document.createElement('tbody');
+            d.amostra.forEach(a => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td class="px-1">${escHtml(dataBr(a.dat_referencia))}</td>`
+                    + `<td class="px-1 text-right">${escHtml(reais(a.val_referencia))}</td>`
+                    + `<td class="px-1">${escHtml(Object.entries(a.atributos).map(([k, v]) => `${k}: ${v}`).join('; '))}</td>`;
+                corpo.appendChild(tr);
+            });
+            tab.appendChild(corpo);
+            el.appendChild(tab);
+        }
+        if (d.ultima_carga) linha(el, `Staging carregada em ${dataBr(d.ultima_carga)}.`, 'regra-ultima-carga');
+        linha(el, 'O valor é o do mês consultado e serve para conferir a regra; não é o valor do DFC.');
+    }
+
+    function mensagemDoResultado(d) {
+        if (d.situacao !== 'VALIDA') return `Regra inválida: ${d.motivo}`;
+        const ano = document.querySelector('[data-testid="campo-ano"]').value;
+        if (d.sem_dados) return d.mes
+            ? `Regra válida. Sem dados para validar em ${mesExtenso(d.mes)}.`
+            : `Regra válida. Sem dados para validar: a staging ainda não tem documentos de ${ano}.`;
+        const mes = inicial(mesExtenso(d.mes));
+        if (!d.quantidade) return `Regra válida. ${mes}: nenhum registro selecionado.`;
+        return `Regra válida. ${mes}: ${d.quantidade} registro(s), ${reais(d.valor_total)}.`;
+    }
+
+    // devolve 'valida' | 'invalida' | 'falha' (falha de consulta interrompe o "todos")
+    function textoDoBuilderQuieto(item) {
+        const temApostrofo = [...item.querySelectorAll('.regra-linha .l-valor')]
+            .some(v => v.value.includes("'"));
+        return temApostrofo ? null : textoDoBuilder(item);
+    }
+
+    async function conferir(item, mes) {
+        if (regraDoItem(item) === null) return 'invalida';  // a mensagem já foi mostrada
+        const itens = itensDaTela();
+        if (mes !== undefined) item.dataset.mes = mes;
+        const posicao = [...document.querySelectorAll('.item-mapeamento')].indexOf(item);
+        const fd = new FormData();
+        fd.append('itens_raw', JSON.stringify(itens));
+        fd.append('posicao', posicao);
+        fd.append('seq_sistema_origem', document.getElementById('campo-origem').value);
+        fd.append('num_ano_exercicio', document.querySelector('[data-testid="campo-ano"]').value || '');
+        if (item.dataset.mes) fd.append('mes', item.dataset.mes);
+        let r, d;
+        try {
+            r = await fetch('/mapeamentos/conferir-regra', { method: 'POST', body: fd });
+            d = await r.json();
+        } catch (e) {
+            mostrar(item, 'Não foi possível conferir a regra agora. Tente de novo.', true);
+            return 'falha';
+        }
+        if (!r.ok) { mostrar(item, d.detail || 'Falha na validação', true); return 'falha'; }
+        mostrar(item, mensagemDoResultado(d), d.situacao !== 'VALIDA');
+        if (d.situacao === 'VALIDA' && d.meses_com_dados.length) preencherMeses(item, d);
+        mostrarDetalhe(item, d);
+        return d.situacao === 'VALIDA' ? 'valida' : 'invalida';
+    }
+
+    // durante o "todos" nada muda a lista nem dispara outra conferência (como a referência)
+    function travarAcoes(travar) {
+        document.querySelectorAll('[data-testid="validar-todos"], [data-testid="validar-regra"], '
+            + '[data-testid="item-mes"], [data-testid="remover-item"], [data-testid="add-item"]')
+            .forEach(b => { b.disabled = travar; });
+    }
+
+    async function validarTodos() {
+        const status = document.querySelector('[data-testid="validacao-geral"]');
+        const itens = [...document.querySelectorAll('.item-mapeamento')];
+        let validas = 0, invalidas = 0;
+        travarAcoes(true);
+        try {
+            for (let i = 0; i < itens.length; i++) {
+                status.textContent = `Validando ${i + 1} de ${itens.length}…`;
+                const r = await conferir(itens[i]);
+                if (r === 'falha') {
+                    status.textContent = `Validação interrompida: ${i} de ${itens.length} itens conferidos.`;
+                    return;
+                }
+                if (r === 'valida') validas++; else invalidas++;
+            }
+            status.textContent = `${validas} regra(s) válida(s), ${invalidas} inválida(s).`;
+        } finally {
+            travarAcoes(false);
+        }
+    }
+
+    // o mês escolhido é do exercício: trocar o ano o descarta
+    document.querySelector('[data-testid="campo-ano"]').addEventListener('change', () => {
+        document.querySelectorAll('.item-mapeamento').forEach(i => {
+            delete i.dataset.mes;
+            const sel = i.querySelector('.i-mes');
+            if (sel) { sel.innerHTML = ''; sel.classList.add('hidden'); }
+        });
+    });
+
+    document.querySelector('[data-testid="mapeamento-form"]').addEventListener('submit', (ev) => {
+        const itens = [];
+        for (const item of document.querySelectorAll('.item-mapeamento')) {
+            const txt = regraDoItem(item);
+            if (txt === null) { ev.preventDefault(); return; }
+            const dados = {
+                seq_qualificador: Number(item.querySelector('.i-qualificador').value),
+                txt_regra: txt,
+                ind_inversao_sinal: item.querySelector('.i-inversao').checked ? '1' : '0',
+                ind_status: item.dataset.status || 'A',
+            };
+            // a PK viaja junto: é ela que preserva dat_ultima_execucao no serviço
+            if (item.dataset.seq) dados.seq_item_mapeamento = Number(item.dataset.seq);
+            itens.push(dados);
+        }
+        document.getElementById('itens-raw').value = JSON.stringify(itens);
+    });
+
+    // editar depois do aviso descarta o aviso: o próximo Salvar verifica de novo
+    (function () {
+        const faixa = document.querySelector('[data-testid="faixa-sobreposicao"]')
+            || document.querySelector('[data-testid="faixa-inativar-itens"]');
+        if (!faixa) return;
+        const form = document.querySelector('[data-testid="mapeamento-form"]');
+        const descartar = (ev) => {
+            if (faixa.contains(ev.target)) return;
+            faixa.remove();
+            // editar depois do aviso anula as confirmações dadas: verifica de novo
+            document.getElementById('campo-confirmado').value = '';
+            document.getElementById('campo-confirmado-itens').value = '';
+            form.removeEventListener('input', descartar);
+            form.removeEventListener('change', descartar);
+        };
+        form.addEventListener('input', descartar);
+        form.addEventListener('change', descartar);
+    })();
+
+    (function init() {
+        if (ITENS_SALVOS.length) ITENS_SALVOS.forEach(addItem);
+        else addItem(null);
+    })();
+</script>
+{% endblock %}

@@ -1,0 +1,209 @@
+{% extends 'base.html' %}
+{% block content %}
+{# alertas R4–R9: formulário da regra, com "testar antes de salvar" #}
+{% set r = regra %}
+{% set tipo_alvo = ('seq_conta' if r and r.seq_conta else 'seq_grupo_conta' if r and r.seq_grupo_conta
+                    else 'seq_fundo' if r and r.seq_fundo else 'cod_rubrica_raiz' if r and r.cod_rubrica_raiz
+                    else 'seq_fonte_extracao' if r and r.seq_fonte_extracao else '') %}
+<div class="space-y-6" data-testid="form-regra-alerta">
+    <div class="bg-white p-6 rounded-lg shadow-md border">
+        <h2 class="text-2xl font-semibold text-gray-800">{{ 'Editar regra' if r else 'Nova regra' }} de alerta</h2>
+    </div>
+    <form id="form-regra" method="post" action="{{ '/alertas/edit/' ~ r.seq_regra_alerta if r else '/alertas/novo' }}"
+          class="bg-white p-6 rounded-lg shadow-md border grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+        {% if r %}<input type="hidden" name="seq_regra_alerta" value="{{ r.seq_regra_alerta }}">{% endif %}
+        <div class="md:col-span-2"><label for="f-nome" class="block text-xs text-gray-600">Nome</label>
+            <input id="f-nome" name="nom_regra" maxlength="100" value="{{ r.nom_regra if r else '' }}" class="w-full border rounded px-2 py-1" data-testid="regra-nome"></div>
+        <div><label for="f-indicador" class="block text-xs text-gray-600">Indicador</label>
+            <select id="f-indicador" name="seq_indicador_alerta" class="w-full border rounded px-2 py-1" data-testid="regra-indicador">
+                <option value="">—</option>
+                {% for i in indicadores %}
+                <option value="{{ i.seq_indicador_alerta }}" data-alvo="{{ alvos[i.seq_indicador_alerta] or '' }}"
+                        data-sugestao-limite="{{ sugestoes[i.seq_indicador_alerta].limite if sugestoes[i.seq_indicador_alerta] else '' }}"
+                        data-sugestao-operador="{{ sugestoes[i.seq_indicador_alerta].operador if sugestoes[i.seq_indicador_alerta] else '' }}"
+                        data-natureza="{{ naturezas[i.seq_indicador_alerta] or '' }}" data-cenario="{{ 'S' if i.seq_indicador_alerta in exigem_cenario else '' }}"
+                        {{ 'selected' if r and r.seq_indicador_alerta == i.seq_indicador_alerta }}>{{ i.nom_indicador }}</option>
+                {% endfor %}
+            </select></div>
+        <div id="campo-alvo"><label for="f-tipo-alvo" class="block text-xs text-gray-600">Alvo</label>
+            <input type="hidden" id="f-tipo-alvo" name="tipo_alvo" value="{{ tipo_alvo }}">
+            <select id="f-conta" name="seq_conta" class="alvo w-full border rounded px-2 py-1 hidden" data-alvo="CONTA" data-tipo="seq_conta" data-testid="regra-conta">
+                <option value="">— conta —</option>
+                {% for c in contas %}<option value="{{ c.seq_conta }}" {{ 'selected' if r and r.seq_conta == c.seq_conta }}>{{ c.cod_banco }}/{{ c.num_agencia }}/{{ c.num_conta }} {{ c.dsc_conta or '' }}</option>{% endfor %}
+            </select>
+            <select id="f-grupo" name="seq_grupo_conta" class="alvo w-full border rounded px-2 py-1 mt-1 hidden" data-alvo="CONTA" data-tipo="seq_grupo_conta" data-testid="regra-grupo">
+                <option value="">— ou grupo de contas —</option>
+                {% for g in grupos %}<option value="{{ g.seq_grupo_conta }}" {{ 'selected' if r and r.seq_grupo_conta == g.seq_grupo_conta }}>{{ g.dsc_grupo_conta }}</option>{% endfor %}
+            </select>
+            <select id="f-fundo" name="seq_fundo" class="alvo w-full border rounded px-2 py-1 hidden" data-alvo="FUNDO" data-tipo="seq_fundo" data-testid="regra-fundo">
+                <option value="">— fundo —</option>
+                {% for f in fundos %}<option value="{{ f.seq_fundo }}" {{ 'selected' if r and r.seq_fundo == f.seq_fundo }}>{{ f.cod_fundo }} {{ f.dsc_fundo or '' }}</option>{% endfor %}
+            </select>
+            <select id="f-rubrica" name="cod_rubrica_raiz" class="alvo w-full border rounded px-2 py-1 hidden" data-alvo="RUBRICA" data-tipo="cod_rubrica_raiz" data-testid="regra-rubrica">
+                <option value="">— rubrica —</option>
+                {% for raiz, numero, descricao in rubricas %}<option value="{{ raiz }}" data-natureza="{{ numero[:1] }}" {{ 'selected' if r and r.cod_rubrica_raiz == raiz }}>{{ numero }} {{ descricao }}</option>{% endfor %}
+            </select>
+            <select id="f-carga" name="seq_fonte_extracao" class="alvo w-full border rounded px-2 py-1 hidden" data-alvo="CARGA" data-tipo="seq_fonte_extracao" data-testid="regra-carga">
+                <option value="">— carga (fonte de extração) —</option>
+                {% for f in fontes %}<option value="{{ f.seq_fonte_extracao }}" {{ 'selected' if r and r.seq_fonte_extracao == f.seq_fonte_extracao }}>{{ f.nom_fonte }}</option>{% endfor %}
+            </select>
+            <p id="sem-alvo" class="text-xs text-gray-500">Este indicador não tem alvo.</p>
+        </div>
+        <div id="campo-cenario" class="hidden"><label for="f-cenario" class="block text-xs text-gray-600">Cenário de previsão</label>
+            <select id="f-cenario" name="seq_simulador_cenario" class="w-full border rounded px-2 py-1" data-testid="regra-cenario">
+                <option value="">—</option>
+                {% for c in cenarios %}<option value="{{ c.seq_simulador_cenario }}" {{ 'selected' if r and r.seq_simulador_cenario == c.seq_simulador_cenario }}>{{ c.nom_cenario }}</option>{% endfor %}
+            </select>
+            <select id="f-versao" name="cod_versao_cenario" class="w-full border rounded px-2 py-1 mt-1" data-testid="regra-versao" aria-label="Versão publicada">
+                {% for cod, nome in (('U', 'última versão publicada'), ('P', 'primeira versão publicada')) %}
+                <option value="{{ cod }}" {{ 'selected' if (r.cod_versao_cenario if r and r.cod_versao_cenario else 'U') == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-operador" class="block text-xs text-gray-600">Avisar quando for</label>
+            <select id="f-operador" name="cod_operador" class="w-full border rounded px-2 py-1" data-testid="regra-operador">
+                {% for cod, nome in operadores.items() %}<option value="{{ cod }}" {{ 'selected' if r and r.cod_operador == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-forma" class="block text-xs text-gray-600">Comparar com</label>
+            <select id="f-forma" name="cod_forma_comparacao" class="w-full border rounded px-2 py-1" data-testid="regra-forma">
+                {% for cod, nome in (('V', 'um valor'), ('I', 'o IPCA de 12 meses'), ('M', 'metas com data')) %}
+                <option value="{{ cod }}" {{ 'selected' if (r.cod_forma_comparacao if r else 'V') == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div id="campo-valor"><label for="f-valor" class="block text-xs text-gray-600">Valor</label>
+            <input id="f-valor" name="val_referencia" value="{{ r.val_referencia if r and r.val_referencia is not none else '' }}" class="w-full border rounded px-2 py-1" data-testid="regra-valor"></div>
+        <div id="campo-metas" class="md:col-span-2 hidden"><span class="block text-xs text-gray-600">Metas (data e valor)</span>
+            {% set n_metas = (r.metas|length if r else 0) + 2 %}
+            {% for i in range(n_metas) %}{% set m = r.metas[i] if r and r.metas|length > i else None %}
+            <div class="flex gap-2 mt-1"><input type="date" name="meta_data" value="{{ m.dat_meta.isoformat() if m else '' }}" class="border rounded px-2 py-1" aria-label="Data da meta">
+                <input name="meta_valor" value="{{ m.val_meta if m else '' }}" class="border rounded px-2 py-1 w-28" aria-label="Valor da meta"></div>
+            {% endfor %}</div>
+        <div><label for="f-periodicidade" class="block text-xs text-gray-600">Conferir</label>
+            <select id="f-periodicidade" name="cod_periodicidade" class="w-full border rounded px-2 py-1" data-testid="regra-periodicidade">
+                {% for cod, nome in (('D', 'todo dia'), ('S', 'toda semana'), ('M', 'todo mês'), ('Q', 'a cada quadrimestre')) %}
+                <option value="{{ cod }}" {{ 'selected' if (r.cod_periodicidade if r else 'D') == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-dia" class="block text-xs text-gray-600">Dia (semana 1=segunda…5=sexta; mês 1–28)</label>
+            <input id="f-dia" name="num_dia_periodicidade" value="{{ r.num_dia_periodicidade if r and r.num_dia_periodicidade else '' }}" class="w-full border rounded px-2 py-1" data-testid="regra-dia"></div>
+        <div><label for="f-inicio" class="block text-xs text-gray-600">Vigência a partir de</label>
+            <input type="date" id="f-inicio" name="dat_inicio_vigencia" value="{{ r.dat_inicio_vigencia.isoformat() if r and r.dat_inicio_vigencia else '' }}" class="w-full border rounded px-2 py-1"></div>
+        <div><label for="f-fim" class="block text-xs text-gray-600">até</label>
+            <input type="date" id="f-fim" name="dat_fim_vigencia" value="{{ r.dat_fim_vigencia.isoformat() if r and r.dat_fim_vigencia else '' }}" class="w-full border rounded px-2 py-1"></div>
+        <div><label for="f-severidade" class="block text-xs text-gray-600">Severidade</label>
+            <select id="f-severidade" name="num_severidade" class="w-full border rounded px-2 py-1" data-testid="regra-severidade">
+                {% for cod, nome in severidades.items() %}<option value="{{ cod }}" {{ 'selected' if (r.num_severidade if r else 2) == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div><label for="f-repeticao" class="block text-xs text-gray-600">Repetir o aviso</label>
+            <select id="f-repeticao" name="cod_repeticao_aviso" class="w-full border rounded px-2 py-1">
+                {% for cod, nome in repeticoes.items() %}<option value="{{ cod }}" {{ 'selected' if (r.cod_repeticao_aviso if r else '7') == cod }}>{{ nome }}</option>{% endfor %}
+            </select></div>
+        <div class="flex items-center gap-2"><input type="hidden" name="avisa_normalizacao_presente" value="1">
+            <input type="checkbox" id="f-avisa" name="ind_avisa_normalizacao" value="S" {{ 'checked' if (r.ind_avisa_normalizacao if r else 'S') == 'S' }} data-testid="regra-avisa-normalizacao">
+            <label for="f-avisa" class="text-xs text-gray-600">Avisar quando a regra voltar ao limite</label></div>
+        <div class="md:col-span-2"><label for="f-emails" class="block text-xs text-gray-600">Destinatários (opcional; e-mails separados por vírgula)</label>
+            <input id="f-emails" name="emails" value="{{ r.destinos | map(attribute='txt_email') | join(', ') if r else '' }}" class="w-full border rounded px-2 py-1" data-testid="regra-emails">
+            {% if tem_permissao(request, 'alerta.executar') %}
+            <button type="button" id="btn-email-teste" class="mt-1 px-2 py-1 border rounded text-xs" data-testid="regra-email-teste">Enviar e-mail de teste</button>
+            <span id="resultado-email-teste" class="ml-2 text-xs" data-testid="regra-resultado-email-teste"></span>
+            {% endif %}</div>
+        <div class="md:col-span-2 flex gap-2">
+            <button type="button" id="btn-testar" class="px-3 py-2 border rounded" data-testid="regra-testar">Testar antes de salvar</button>
+            <button type="submit" class="px-3 py-2 bg-primary-600 text-white rounded" data-testid="regra-salvar">Salvar</button>
+            <a href="/alertas" class="px-3 py-2 border rounded">Voltar</a>
+        </div>
+        <div id="resultado-teste" class="md:col-span-2 text-sm space-y-1" data-testid="regra-resultado-teste"></div>
+    </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const indicador = document.getElementById('f-indicador');
+    const tipo = document.getElementById('f-tipo-alvo');
+    const forma = document.getElementById('f-forma');
+    function alvos() {
+        const opcao = indicador.selectedOptions[0];
+        const alvo = opcao ? opcao.dataset.alvo : '';
+        document.querySelectorAll('select.alvo').forEach(function (s) { s.classList.toggle('hidden', s.dataset.alvo !== alvo); });
+        document.getElementById('sem-alvo').classList.toggle('hidden', !!alvo);
+        if (!alvo) tipo.value = '';
+        else if (!document.querySelector('select.alvo[data-alvo="' + alvo + '"][data-tipo="' + tipo.value + '"]')) {
+            tipo.value = document.querySelector('select.alvo[data-alvo="' + alvo + '"]').dataset.tipo;
+        }
+    }
+    document.querySelectorAll('select.alvo').forEach(function (s) {
+        s.addEventListener('change', function () {
+            if (s.value) {   // um alvo por vez: limpa o outro select do mesmo tipo
+                tipo.value = s.dataset.tipo;
+                document.querySelectorAll('select.alvo[data-alvo="' + s.dataset.alvo + '"]').forEach(function (o) {
+                    if (o !== s) o.value = '';
+                });
+            } else {
+                const outro = Array.from(document.querySelectorAll('select.alvo[data-alvo="' + s.dataset.alvo + '"]'))
+                    .find(function (o) { return o.value; });
+                tipo.value = outro ? outro.dataset.tipo : s.dataset.tipo;
+            }
+        });
+    });
+    function sugerir() {
+        const opcao = indicador.selectedOptions[0];
+        if (opcao && opcao.dataset.sugestaoLimite && !document.getElementById('f-valor').value) {
+            document.getElementById('f-valor').value = opcao.dataset.sugestaoLimite.replace('.', ',');
+            document.getElementById('f-operador').value = opcao.dataset.sugestaoOperador;
+        }
+    }
+    function metas() {
+        document.getElementById('campo-metas').classList.toggle('hidden', forma.value !== 'M');
+        document.getElementById('campo-valor').classList.toggle('hidden', forma.value !== 'V');
+    }
+    function rubricasECenario() {   // rubrica da natureza do indicador; cenário só quando exigido
+        const opcao = indicador.selectedOptions[0];
+        const natureza = opcao ? opcao.dataset.natureza : '';
+        const rubrica = document.getElementById('f-rubrica');
+        Array.from(rubrica.options).forEach(function (o) {
+            o.hidden = !!(o.value && natureza && o.dataset.natureza !== natureza);
+            o.disabled = o.hidden;   // Safari não esconde <option hidden>
+        });
+        if (rubrica.selectedOptions[0] && rubrica.selectedOptions[0].hidden) rubrica.value = '';
+        const exige = !!(opcao && opcao.dataset.cenario);
+        document.getElementById('campo-cenario').classList.toggle('hidden', !exige);
+        if (!exige) document.getElementById('f-cenario').value = '';
+    }
+    indicador.addEventListener('change', function () { alvos(); sugerir(); rubricasECenario(); });
+    forma.addEventListener('change', metas);
+    alvos(); metas(); rubricasECenario();
+
+    document.getElementById('btn-testar').addEventListener('click', async function () {
+        const destino = document.getElementById('resultado-teste');
+        destino.textContent = 'Testando…';
+        let dados = {};
+        let resposta = null;
+        try {
+            resposta = await fetch('/alertas/testar', { method: 'POST', body: new FormData(document.getElementById('form-regra')) });
+            dados = await resposta.json();
+        } catch (e) { dados = { detail: 'Não foi possível testar a regra.' }; }
+        destino.replaceChildren();
+        const linha = function (texto, testid) {
+            const p = document.createElement('p'); p.textContent = texto;
+            if (testid) p.dataset.testid = testid; destino.appendChild(p);
+        };
+        if (!resposta || !resposta.ok) { linha(dados.detail || dados.error || 'Erro no teste.', 'teste-erro'); return; }
+        linha(dados.texto, 'teste-texto');
+        const h = dados.hoje;
+        linha('Hoje: ' + (h.apurado ? h.apurado + ' (limite ' + h.referencia + ', posição de ' + h.data_referencia + ')' : h.motivo)
+              + (dados.dispararia ? ' — dispararia o alerta.' : ''), 'teste-hoje');
+        (dados.periodos || []).forEach(function (p) { linha(p.data + ': ' + (p.apurado || p.motivo) + ' [' + p.resultado + ']', 'teste-periodo'); });
+        (dados.metas || []).forEach(function (m) { linha('Meta de ' + m.data + ' (' + m.meta + '): ' + (m.situacao || 'sem dado'), 'teste-meta'); });
+    });
+    const botaoEmail = document.getElementById('btn-email-teste');
+    if (botaoEmail) botaoEmail.addEventListener('click', async function () {
+        const saida = document.getElementById('resultado-email-teste');
+        saida.textContent = 'Enviando…';
+        let dados = {};
+        let resposta = null;
+        try {
+            resposta = await fetch('/alertas/email-teste', { method: 'POST', body: new FormData(document.getElementById('form-regra')) });
+            dados = await resposta.json();
+        } catch (e) { dados = { detail: 'Não foi possível enviar o e-mail de teste.' }; }
+        saida.textContent = resposta && resposta.ok ? dados.mensagem : (dados.detail || 'Erro no envio.');
+    });
+});
+</script>
+{% endblock %}

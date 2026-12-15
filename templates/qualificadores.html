@@ -1,0 +1,562 @@
+{% extends 'base.html' %}
+{% block content %}
+{% if confirmar_pai %}
+<div class="mb-4 flex items-center justify-between gap-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3"
+    data-testid="banner-confirmar-pai">
+    <div class="flex items-center gap-3 text-sm text-amber-800">
+        <i data-lucide="alert-triangle" class="w-5 h-5 flex-shrink-0"></i>
+        {#- R13 (folha vira pai na criação): a mensagem exata vem do serviço, via flash. -#}
+        <span>{{ mensagem_confirmacao or 'O qualificador ' ~ confirmar_pai.pai.num_qualificador ~ ' — ' ~ confirmar_pai.pai.dsc_qualificador ~ ' possui lançamentos e deixará de ser folha, saindo das listas de seleção.' }} Continuar?</span>
+    </div>
+    <div class="flex items-center gap-2 flex-shrink-0">
+        {# Reenvia o MESMO POST com confirmado=true — o cadastro pendente viaja
+           nos hidden, então confirmar não obriga a redigitar. #}
+        <form method="POST" action="{{ url_for('add_qualificador') }}">
+            <input type="hidden" name="num_qualificador" value="{{ confirmar_pai.num }}">
+            <input type="hidden" name="dsc_qualificador" value="{{ confirmar_pai.dsc }}">
+            <input type="hidden" name="cod_qualificador_pai" value="{{ confirmar_pai.pai.seq_qualificador }}">
+            <input type="hidden" name="confirmado" value="true">
+            <button type="submit" data-testid="confirmar-folha-vira-pai"
+                class="bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold py-2 px-4 rounded-lg">
+                Confirmar
+            </button>
+        </form>
+        <a href="{{ url_for('qualificadores') }}" data-testid="cancelar-folha-vira-pai"
+            class="text-sm text-slate-600 hover:text-slate-900 py-2 px-3">Cancelar</a>
+    </div>
+</div>
+{% endif %}
+{% if confirmar_reativacao %}
+{% set r = confirmar_reativacao.impacto %}
+<div class="mb-4 rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900"
+    data-testid="banner-confirmar-reativacao">
+    <p>Reativar <strong>{{ confirmar_reativacao.qualificador.num_qualificador }} —
+        {{ confirmar_reativacao.qualificador.dsc_qualificador }}</strong>?</p>
+    {% if r.pai %}
+    <p data-testid="reativacao-pai">O qualificador pai {{ r.pai.codigo_pai }} deixará de ser folha:
+        {{ r.pai.itens_pai }} item(ns) de mapeamento e {{ r.pai.lancamentos_pai }} lançamento(s) passam para
+        {{ confirmar_reativacao.qualificador.num_qualificador }}.</p>
+    {% endif %}
+    {% if r.sem_registro %}
+    <p data-testid="reativacao-sem-registro">Sem registro da inativação: nenhum item será religado.</p>
+    {% else %}
+    <p data-testid="reativacao-religar">{{ r.religar|length }} item(ns) de mapeamento a religar; {{ r.fora|length }} ficam de fora.</p>
+    {% if r.fora %}<ul class="list-disc ml-5" data-testid="reativacao-fora">
+        {% for f in r.fora %}<li>{% if f.regra %}"{{ f.regra }}": {% endif %}{{ f.motivo }}</li>{% endfor %}
+    </ul>{% endif %}
+    {% endif %}
+    <p data-testid="reativacao-lancamentos">{{ r.lancamentos.inativos }} lançamento(s) manual(is)/importado(s) continuam inativos;
+        {{ r.lancamentos.automaticos }} automático(s) voltam no próximo processamento (se os itens forem religados){% if r.lancamentos.automaticos_sem_item %};
+        {{ r.lancamentos.automaticos_sem_item }} automático(s) ficam inativos, sem item que os refaça{% endif %}.</p>
+    <form action="{{ url_for('reativar_qualificador', seq_qualificador=confirmar_reativacao.qualificador.seq_qualificador) }}"
+        method="POST" class="mt-2 flex items-center gap-3">
+        <input type="hidden" name="confirmado" value="true">
+        {% if r.pai and r.pai.itens_pai %}
+        {# o item do pai prevalece — não há escolha de religar #}
+        <input type="hidden" name="religar_itens" value="S">
+        {% else %}
+        <label class="flex items-center gap-1"><input type="checkbox" name="religar_itens" value="S" checked
+            data-testid="religar-itens"> Religar itens</label>
+        {% endif %}
+        <button type="submit" data-testid="confirmar-reativacao"
+            class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-2 px-4 rounded-lg">Reativar</button>
+        <a href="{{ url_for('qualificadores') }}" class="text-slate-600 hover:text-slate-900">Cancelar</a>
+    </form>
+</div>
+{% endif %}
+{% if confirmar_exclusao %}
+<div class="mb-4 flex items-center justify-between gap-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3"
+    data-testid="banner-confirmar-exclusao">
+    <div class="flex items-center gap-3 text-sm text-amber-800">
+        <i data-lucide="alert-triangle" class="w-5 h-5 flex-shrink-0"></i>
+        <span>Inativar o qualificador <strong>{{ confirmar_exclusao.num_qualificador }} —
+            {{ confirmar_exclusao.dsc_qualificador }}</strong>? Também serão inativados ({{ impacto_exclusao.anos|join(', ') if impacto_exclusao.anos else impacto_exclusao.ano }}):
+            <span data-testid="impacto-exclusao">
+            {% for origem, g in impacto_exclusao.por_origem.items() if g.quantidade %}
+            {{ g.quantidade }} lançamento(s) {{ origem|lower }}(s) ({{ g.valor_br }}){% if not loop.last %}, {% endif %}
+            {% endfor %}{% if impacto_exclusao.lancamentos and impacto_exclusao.itens_mapeamento %} e {% endif %}
+            {% if impacto_exclusao.itens_mapeamento %}{{ impacto_exclusao.itens_mapeamento }} item(ns) de mapeamento{% endif %}</span>.
+            Lançamentos de outros anos não são alterados.
+            {% if destinos_transferencia %}<br>Ou <b>transfira</b> esses vínculos para outra folha: eles passam ao destino em vez de serem inativados.{% endif %}</span>
+    </div>
+    <div class="flex items-center gap-2 flex-shrink-0">
+        <form action="{{ url_for('delete_qualificador', seq_qualificador=confirmar_exclusao.seq_qualificador) }}" method="POST">
+            <input type="hidden" name="confirmado" value="true">
+            <input type="hidden" name="lancamentos_previstos" value="{{ impacto_exclusao.lancamentos }}">
+            <input type="hidden" name="itens_previstos" value="{{ impacto_exclusao.itens_mapeamento }}">
+            <button type="submit" data-testid="confirmar-exclusao"
+                class="bg-red-600 hover:bg-red-700 text-white text-sm font-bold py-2 px-4 rounded-lg">
+                Confirmar exclusão
+            </button>
+        </form>
+        {% if destinos_transferencia %}
+        <form action="{{ url_for('transferir_qualificador', seq_qualificador=confirmar_exclusao.seq_qualificador) }}" method="POST"
+            class="flex items-center gap-2" data-testid="form-transferir">
+            <input type="hidden" name="confirmado" value="true">
+            <input type="hidden" name="lancamentos_previstos" value="{{ impacto_exclusao.lancamentos }}">
+            <input type="hidden" name="itens_previstos" value="{{ impacto_exclusao.itens_mapeamento }}">
+            <select name="seq_destino" required data-testid="destino-transferencia"
+                class="border border-amber-300 rounded px-2 py-2 text-sm">
+                <option value="">transferir para…</option>
+                {% for d in destinos_transferencia %}
+                <option value="{{ d.seq_qualificador }}">{{ d.num_qualificador }} — {{ d.dsc_qualificador }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" data-testid="confirmar-transferencia"
+                class="bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold py-2 px-4 rounded-lg">
+                Transferir e inativar
+            </button>
+        </form>
+        {% endif %}
+        <a href="{{ url_for('qualificadores') }}" data-testid="cancelar-exclusao"
+            class="text-sm text-slate-600 hover:text-slate-900 py-2 px-3">Cancelar</a>
+    </div>
+</div>
+{% endif %}
+<div class="flex items-center justify-between mb-6">
+    <div class="flex items-center">
+        <a href="{{ url_for('index') }}" class="text-gray-500 hover:text-gray-700">
+            <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+        </a>
+        <h2 class="text-2xl font-bold text-gray-800 ml-4">Gestão de Qualificadores</h2>
+        {# F10.4 (R28): a tela exibe UM exercício por vez — o plano de cada
+           ano é registro próprio, e o combo troca o plano exibido. #}
+        <form method="GET" action="/qualificadores" class="ml-4">
+            <label for="filtro-exercicio" class="text-sm text-gray-600 mr-1">Exercício</label>
+            <select name="exercicio" id="filtro-exercicio" data-testid="filtro-exercicio"
+                class="form-select rounded-md border-gray-300 shadow-sm text-sm"
+                onchange="this.form.submit()">
+                {% for ex in exercicios %}
+                <option value="{{ ex }}" {% if ex == exercicio_selecionado %}selected{% endif %}>{{ ex }}</option>
+                {% endfor %}
+            </select>
+        </form>
+        {# R40: busca por descrição e situação (lista plana) #}
+        <form method="GET" action="/qualificadores" class="ml-4 flex items-center gap-2" data-testid="form-busca-qualificador">
+            <input type="hidden" name="exercicio" value="{{ exercicio_selecionado or '' }}">
+            <input type="search" name="busca" value="{{ filtro_busca }}" placeholder="Buscar descrição"
+                data-testid="busca-qualificador" class="form-input rounded-md border-gray-300 shadow-sm text-sm">
+            <select name="situacao" data-testid="situacao-qualificador"
+                class="form-select rounded-md border-gray-300 shadow-sm text-sm">
+                <option value="ativo" {% if filtro_situacao == 'ativo' %}selected{% endif %}>Ativos</option>
+                <option value="inativo" {% if filtro_situacao == 'inativo' %}selected{% endif %}>Inativos</option>
+                <option value="todos" {% if filtro_situacao == 'todos' %}selected{% endif %}>Todos</option>
+            </select>
+            <button type="submit" data-testid="filtrar-qualificadores"
+                class="bg-gray-700 hover:bg-gray-800 text-white text-sm font-semibold py-2 px-3 rounded-lg">Filtrar</button>
+        </form>
+    </div>
+    <div class="flex space-x-3">
+        {% if lista_plana is none %}
+        <button id="expand-all-btn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg flex items-center">
+            <i data-lucide="chevron-down" class="w-5 h-5 mr-2"></i>
+            <span>Expandir Todos</span>
+        </button>
+        <button id="collapse-all-btn" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg flex items-center">
+            <i data-lucide="chevron-up" class="w-5 h-5 mr-2"></i>
+            <span>Recolher Todos</span>
+        </button>
+        {% endif %}
+        {% if tem_permissao(request, 'qualificador.incluir') %}
+        <button id="add-qualificador-btn" data-testid="novo-qualificador" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg flex items-center">
+            <i data-lucide="plus" class="w-5 h-5 mr-2"></i>
+            <span>Novo Qualificador</span>
+        </button>
+        {% endif %}
+        {% if tem_permissao(request, 'exercicio.abrir') %}
+        <button id="abrir-exercicio-btn" data-testid="abrir-exercicio"
+            onclick="document.getElementById('abrir-exercicio-form').classList.toggle('hidden')"
+            class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg flex items-center">
+            <i data-lucide="calendar-plus" class="w-5 h-5 mr-2"></i>
+            <span>Abrir Exercício</span>
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+{% if tem_permissao(request, 'exercicio.abrir') %}
+{# F10.3 (R29): o form É a etapa de confirmação — declara o que a cópia faz
+   antes do submit, que envia confirmado=true. #}
+<div id="abrir-exercicio-form" class="hidden mb-6 bg-white p-6 rounded-lg shadow-md border border-indigo-200"
+    data-testid="abrir-exercicio-form">
+    <h3 class="text-lg font-bold text-gray-800 mb-2">Abrir exercício</h3>
+    <p class="text-sm text-gray-600 mb-4">
+        Copia o plano ATIVO do exercício <strong>{{ exercicio_selecionado }}</strong>
+        (hierarquia, marcação de categoria e identidade das rubricas) para o
+        exercício informado. Valores (LOA, dotações, programação) não são
+        copiados. A abertura é única — o exercício de destino não pode ter plano.
+    </p>
+    <form method="POST" action="{{ url_for('abrir_exercicio') }}" class="flex items-end gap-3">
+        <input type="hidden" name="exercicio_origem" value="{{ exercicio_selecionado or '' }}">
+        <input type="hidden" name="confirmado" value="true">
+        <div>
+            <label for="exercicio_novo" class="block text-sm font-medium text-gray-700">Exercício novo</label>
+            <input type="number" name="exercicio_novo" id="exercicio_novo" required
+                min="1900" max="2200"
+                value="{{ (exercicio_selecionado or 0) + 1 }}"
+                class="form-input mt-1 block rounded-md border-gray-300 shadow-sm">
+        </div>
+        <button type="submit" data-testid="confirmar-abertura"
+            class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg">
+            Confirmar abertura
+        </button>
+    </form>
+</div>
+{% endif %}
+
+{% if lista_plana is not none %}
+<!-- Lista plana (R40): busca/situação -->
+<div class="bg-white p-6 rounded-lg shadow-md">
+    <table class="min-w-full text-sm" data-testid="lista-qualificadores">
+        <thead class="text-left text-gray-600"><tr>
+            <th class="py-2">Código</th><th>Descrição</th><th>Situação</th><th>Lançamento</th><th>Item de mapeamento</th>
+        </tr></thead>
+        <tbody class="divide-y divide-gray-100">
+        {% for linha in lista_plana %}{% set q = linha.qualificador %}
+        <tr data-testid="linha-qualificador-{{ q.num_qualificador }}">
+            <td class="py-2 font-mono">{{ q.num_qualificador }}</td>
+            <td>{{ q.dsc_qualificador }}</td>
+            <td>{{ 'Ativo' if q.ind_status == 'A' else 'Inativo' }}</td>
+            <td data-testid="tem-lancamento-{{ q.num_qualificador }}">{{ 'Sim' if linha.tem_lancamento else '—' }}</td>
+            <td data-testid="tem-item-{{ q.num_qualificador }}">{{ 'Sim' if linha.tem_item else '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="py-6 text-center text-gray-400">Nenhum qualificador neste filtro</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<!-- Árvore de Qualificadores -->
+<div class="bg-white p-6 rounded-lg shadow-md">
+    <div class="qualificador-tree">
+        {% for q in qualificadores %}
+            {% include 'qualificador_tree_node.html' %}
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<!-- Modal de Adição de Qualificador -->
+<div id="add-qualificador-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full hidden">
+    <div class="relative top-20 mx-auto p-5 border w-full max-w-lg shadow-lg rounded-md bg-white">
+        <div class="flex justify-between items-center pb-3 border-b">
+            <h3 class="text-xl font-bold text-gray-800">Novo Qualificador</h3>
+            <button id="close-add-modal-btn" class="text-gray-500 hover:text-gray-800">
+                <i data-lucide="x" class="w-6 h-6"></i>
+            </button>
+        </div>
+        <div class="mt-5">
+            <form action="{{ url_for('add_qualificador') }}" method="POST">
+                {# F10.4: criação herda o exercício exibido na tela. #}
+                <input type="hidden" name="num_ano_exercicio" value="{{ exercicio_selecionado or '' }}">
+                <div class="mb-4">
+                    <label for="num_qualificador" class="block text-sm font-medium text-gray-700">Numeração</label>
+                    <input type="text" name="num_qualificador" id="num_qualificador" class="form-input mt-1 block w-full rounded-md border-gray-300 shadow-sm" placeholder="Ex: 1.0.1" required>
+                </div>
+                <div class="mb-4">
+                    <label for="dsc_qualificador" class="block text-sm font-medium text-gray-700">Descrição</label>
+                    <input type="text" name="dsc_qualificador" id="dsc_qualificador" class="form-input mt-1 block w-full rounded-md border-gray-300 shadow-sm" placeholder="Ex: ICMS" required>
+                </div>
+                <div class="mb-4">
+                    <label for="cod_qualificador_pai" class="block text-sm font-medium text-gray-700">Qualificador Pai</label>
+                    <select name="cod_qualificador_pai" id="cod_qualificador_pai" class="form-select mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        <option value="">Nenhum (Nível Raiz)</option>
+                        {% for q in todos_qualificadores %}
+                        <option value="{{ q.seq_qualificador }}">{{ q.num_qualificador }} - {{ q.dsc_qualificador }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="cod_categoria_fiscal" class="block text-sm font-medium text-gray-700">Categoria fiscal (opcional)</label>
+                    <select name="cod_categoria_fiscal" id="cod_categoria_fiscal" class="form-select mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        <option value="">Nenhuma (herda do bloco acima)</option>
+                        {% for c in categorias_fiscais %}
+                        <option value="{{ c.seq_categoria_fiscal }}">{{ c.dsc_categoria }}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="mt-1 text-xs text-gray-500">Marque o bloco: as rubricas abaixo herdam. A marcação própria vence a herdada.</p>
+                </div>
+                {% if candidatas_heranca %}
+                {# F10.5 (R30): desdobramento/fusão/reativação — a rubrica nova
+                   pode CONTINUAR a série de uma rubrica que não segue. #}
+                <div class="mt-4">
+                    <label for="herdar_raiz" class="block text-sm font-medium text-gray-700">Herdar identidade de rubrica (opcional)</label>
+                    <select name="herdar_raiz" id="herdar_raiz" data-testid="herdar-raiz"
+                        class="form-select mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        <option value="">Não — rubrica nova, sem histórico</option>
+                        {% for c in candidatas_heranca %}
+                        <option value="{{ c.cod_rubrica_raiz }}">{{ c.num_qualificador }} - {{ c.dsc_qualificador }} (exercício {{ c.num_ano_exercicio }})</option>
+                        {% endfor %}
+                    </select>
+                    <p class="mt-1 text-xs text-gray-500">A rubrica criada continua a série histórica da escolhida (desdobramento, fusão ou reativação).</p>
+                </div>
+                {% endif %}
+
+                <div class="flex justify-end mt-6">
+                    <button type="button" id="cancel-add-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg mr-4">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">
+                        Salvar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal de Edição de Qualificador -->
+<div id="edit-qualificador-modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full hidden">
+    <div class="relative top-20 mx-auto p-5 border w-full max-w-lg shadow-lg rounded-md bg-white">
+        <div class="flex justify-between items-center pb-3 border-b">
+            <h3 class="text-xl font-bold text-gray-800">Editar Qualificador</h3>
+            <button id="close-edit-modal-btn" class="text-gray-500 hover:text-gray-800">
+                <i data-lucide="x" class="w-6 h-6"></i>
+            </button>
+        </div>
+        <div class="mt-5">
+            <form id="edit-qualificador-form" action="" method="POST">
+                <div class="mb-4">
+                    <label for="edit_num_qualificador" class="block text-sm font-medium text-gray-700">Numeração</label>
+                    {# R18 (como a referência): código e pai não mudam dentro do exercício #}
+                    <input type="text" name="num_qualificador" id="edit_num_qualificador" readonly data-testid="editar-codigo-travado"
+                        class="form-input mt-1 block w-full rounded-md border-gray-300 shadow-sm bg-gray-100 text-gray-600">
+                </div>
+                <div class="mb-4">
+                    <label for="edit_dsc_qualificador" class="block text-sm font-medium text-gray-700">Descrição</label>
+                    <input type="text" name="dsc_qualificador" id="edit_dsc_qualificador" class="form-input mt-1 block w-full rounded-md border-gray-300 shadow-sm" required>
+                </div>
+                <div class="mb-4">
+                    <label for="edit_cod_qualificador_pai" class="block text-sm font-medium text-gray-700">Qualificador Pai</label>
+                    <input type="hidden" name="cod_qualificador_pai" id="edit_cod_qualificador_pai_valor">
+                    <select id="edit_cod_qualificador_pai" disabled data-testid="editar-pai-travado"
+                        class="form-select mt-1 block w-full rounded-md border-gray-300 shadow-sm bg-gray-100 text-gray-600">
+                        <option value="">Nenhum (Nível Raiz)</option>
+                        {% for q in todos_qualificadores %}
+                        <option value="{{ q.seq_qualificador }}">{{ q.num_qualificador }} - {{ q.dsc_qualificador }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="edit_cod_categoria_fiscal" class="block text-sm font-medium text-gray-700">Categoria fiscal (opcional)</label>
+                    <select name="cod_categoria_fiscal" id="edit_cod_categoria_fiscal" class="form-select mt-1 block w-full rounded-md border-gray-300 shadow-sm">
+                        <option value="">Nenhuma (herda do bloco acima)</option>
+                        {% for c in categorias_fiscais %}
+                        <option value="{{ c.seq_categoria_fiscal }}">{{ c.dsc_categoria }}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="mt-1 text-xs text-gray-500">Marque o bloco: as rubricas abaixo herdam. A marcação própria vence a herdada.</p>
+                </div>
+                <p class="mt-4 text-xs text-gray-600" data-testid="aviso-codigo-pai">Para mudar o nome de uma rubrica, edite-a. O código e o pai não mudam dentro do exercício. Excluir e criar de novo corta a série histórica da previsão (a menos que se use "Herdar identidade de rubrica").</p>
+
+                <div class="flex justify-end mt-6">
+                    <button type="button" id="cancel-edit-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg mr-4">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">
+                        Atualizar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% if inativos %}
+<div class="mt-6 bg-white rounded-lg shadow-md p-4" data-testid="qualificadores-inativos">
+    <h3 class="font-semibold text-gray-700 mb-2">Qualificadores inativos do exercício</h3>
+    <ul class="divide-y divide-gray-100 text-sm">
+        {% for q in inativos %}
+        <li class="py-2 flex items-center justify-between">
+            <span>{{ q.num_qualificador }} — {{ q.dsc_qualificador }}</span>
+            <form action="{{ url_for('reativar_qualificador', seq_qualificador=q.seq_qualificador) }}" method="POST">
+                <button type="submit" data-testid="reativar-qualificador-{{ q.num_qualificador }}"
+                    class="text-blue-600 hover:text-blue-800">Reativar</button>
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        // Modal de Adição
+        const addBtn = document.getElementById('add-qualificador-btn');
+        const addModal = document.getElementById('add-qualificador-modal');
+        const closeAddModalBtn = document.getElementById('close-add-modal-btn');
+        const cancelAddBtn = document.getElementById('cancel-add-btn');
+
+        const closeAddModal = () => {
+            if (addModal) addModal.classList.add('hidden');
+        };
+
+        if (addBtn) addBtn.addEventListener('click', () => addModal.classList.remove('hidden'));
+        if (closeAddModalBtn) closeAddModalBtn.addEventListener('click', closeAddModal);
+        if (cancelAddBtn) cancelAddBtn.addEventListener('click', closeAddModal);
+
+        // Modal de Edição
+        const editModal = document.getElementById('edit-qualificador-modal');
+        const closeEditModalBtn = document.getElementById('close-edit-modal-btn');
+        const cancelEditBtn = document.getElementById('cancel-edit-btn');
+        const editForm = document.getElementById('edit-qualificador-form');
+        const editButtons = document.querySelectorAll('.edit-qualificador-btn');
+
+        const closeEditModal = () => {
+            if (editModal) editModal.classList.add('hidden');
+        };
+
+        editButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                const seq = button.dataset.seq_qualificador;
+                editForm.action = `/qualificadores/edit/${seq}`;
+                document.getElementById('edit_num_qualificador').value = button.dataset.num_qualificador;
+                document.getElementById('edit_dsc_qualificador').value = button.dataset.dsc_qualificador;
+                document.getElementById('edit_cod_qualificador_pai').value = button.dataset.cod_qualificador_pai;
+                document.getElementById('edit_cod_qualificador_pai_valor').value = button.dataset.cod_qualificador_pai || '';
+                document.getElementById('edit_cod_categoria_fiscal').value = button.dataset.cod_categoria_fiscal || '';
+                editModal.classList.remove('hidden');
+            });
+        });
+
+        if (closeEditModalBtn) closeEditModalBtn.addEventListener('click', closeEditModal);
+        if (cancelEditBtn) cancelEditBtn.addEventListener('click', closeEditModal);
+
+        // Close modals when clicking outside
+        window.addEventListener('click', (event) => {
+            if (event.target === addModal) closeAddModal();
+            if (event.target === editModal) closeEditModal();
+        });
+
+        // Funcionalidade da árvore de qualificadores
+        initializeTree();
+    });
+
+    function initializeTree() {
+        // Toggle de expansão/colapso
+        document.querySelectorAll('.toggle-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const nodeId = this.dataset.id;
+                const childrenContainer = document.querySelector(`.children-container[data-parent="${nodeId}"]`);
+                
+                if (childrenContainer) {
+                    const isHidden = childrenContainer.classList.contains('hidden');
+                    
+                    if (isHidden) {
+                        childrenContainer.classList.remove('hidden');
+                        this.classList.add('expanded');
+                    } else {
+                        childrenContainer.classList.add('hidden');
+                        this.classList.remove('expanded');
+                    }
+                }
+            });
+        });
+
+        // Expandir todos
+        document.getElementById('expand-all-btn')?.addEventListener('click', function() {
+            document.querySelectorAll('.children-container').forEach(container => {
+                container.classList.remove('hidden');
+            });
+            document.querySelectorAll('.toggle-btn').forEach(btn => {
+                btn.classList.add('expanded');
+            });
+        });
+
+        // Recolher todos
+        document.getElementById('collapse-all-btn')?.addEventListener('click', function() {
+            document.querySelectorAll('.children-container').forEach(container => {
+                container.classList.add('hidden');
+            });
+            document.querySelectorAll('.toggle-btn').forEach(btn => {
+                btn.classList.remove('expanded');
+            });
+        });
+
+        // Adicionar filho
+        document.querySelectorAll('.add-child-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const parentId = this.dataset.parentId;
+                const parentNum = this.dataset.parentNum;
+                const parentDesc = this.dataset.parentDesc;
+                
+                // Preencher campos do modal com dados do pai
+                document.getElementById('cod_qualificador_pai').value = parentId;
+                document.getElementById('num_qualificador').value = parentNum + '.';
+                document.getElementById('num_qualificador').focus();
+                
+                // Abrir modal
+                addModal.classList.remove('hidden');
+            });
+        });
+    }
+</script>
+{% endblock %}
+
+{% block styles %}
+<style>
+    .qualificador-tree {
+        max-height: 70vh;
+        overflow-y: auto;
+    }
+    
+    .qualificador-node {
+        transition: all 0.2s ease-in-out;
+    }
+    
+    .node-content:hover {
+        transform: translateX(2px);
+    }
+    
+    .toggle-btn {
+        transition: transform 0.2s ease-in-out;
+    }
+    
+    .toggle-btn.expanded .chevron-icon {
+        transform: rotate(90deg);
+    }
+    
+    .children-container {
+        animation: slideDown 0.3s ease-out;
+    }
+    
+    .children-container.hidden {
+        animation: slideUp 0.3s ease-in;
+    }
+    
+    @keyframes slideDown {
+        from {
+            opacity: 0;
+            max-height: 0;
+            transform: translateY(-10px);
+        }
+        to {
+            opacity: 1;
+            max-height: 500px;
+            transform: translateY(0);
+        }
+    }
+    
+    @keyframes slideUp {
+        from {
+            opacity: 1;
+            max-height: 500px;
+            transform: translateY(0);
+        }
+        to {
+            opacity: 0;
+            max-height: 0;
+            transform: translateY(-10px);
+        }
+    }
+    
+    .node-level-0 { border-left: 4px solid #3B82F6; }
+    .node-level-1 { border-left: 4px solid #10B981; }
+    .node-level-2 { border-left: 4px solid #F59E0B; }
+    .node-level-3 { border-left: 4px solid #EF4444; }
+</style>
+{% endblock %}

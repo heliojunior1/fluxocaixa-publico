@@ -1,0 +1,93 @@
+{% extends 'base.html' %}
+{% block content %}
+{# automacao-lancamentos R23–R28 (change criar-filtros-reutilizaveis-de-regra) #}
+<h2 class="text-2xl font-bold text-gray-800 mb-2">Filtros de regra</h2>
+<p class="text-sm text-gray-600 mb-4">Trechos de regra reutilizáveis. Cite um filtro na regra de um item (ou de outro
+    filtro) com <code>&lt;F&gt;id&lt;/F&gt;</code>; vale o texto vigente do filtro a cada processamento.</p>
+
+{% if confirmar %}
+<div class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="banner-confirmar-filtro">
+    <p class="font-semibold">Alteração da regra do filtro</p>
+    <p data-testid="impacto-filtro">{{ confirmar.impacto.mensagem or '' }}</p>
+    <p>Confirme para concluir a alteração. Deseja salvar a alteração?</p>
+    <form method="POST" action="{{ url_for('edit_filtro_regra', seq=confirmar.seq) }}" class="mt-2 flex gap-2">
+        <input type="hidden" name="dsc_filtro" value="{{ confirmar.dsc }}">
+        <input type="hidden" name="txt_filtro" value="{{ confirmar.txt }}">
+        <input type="hidden" name="num_versao_regra" value="{{ confirmar.versao }}">
+        <input type="hidden" name="confirmado" value="true">
+        <a href="{{ url_for('filtros_regra') }}" class="px-3 py-1.5 rounded bg-gray-200">Voltar</a>
+        <button type="submit" data-testid="confirmar-alteracao-filtro" class="px-3 py-1.5 rounded bg-amber-600 text-white">Salvar</button>
+    </form>
+</div>
+{% endif %}
+
+<form method="GET" action="{{ url_for('filtros_regra') }}" class="bg-white p-4 rounded-lg shadow-md mb-4 flex flex-wrap gap-3 items-end text-sm">
+    <label>Descrição <input type="text" name="busca" value="{{ busca }}" data-testid="busca-filtro" class="border rounded px-2 py-1"></label>
+    <label>Situação
+        <select name="situacao" data-testid="situacao-filtro" class="border rounded px-2 py-1">
+            <option value="ativo" {% if situacao == 'ativo' %}selected{% endif %}>Ativos</option>
+            <option value="inativo" {% if situacao == 'inativo' %}selected{% endif %}>Inativos</option>
+            <option value="todos" {% if situacao == 'todos' %}selected{% endif %}>Todos</option>
+        </select></label>
+    <button type="submit" class="px-3 py-1.5 rounded bg-blue-600 text-white">Pesquisar</button>
+    <a href="{{ url_for('filtros_regra') }}" class="px-3 py-1.5 rounded bg-gray-200">Limpar</a>
+</form>
+
+<div class="bg-white rounded-lg shadow-md overflow-x-auto mb-6">
+    <table class="min-w-full text-sm" data-testid="lista-filtros">
+        <thead class="bg-gray-50 text-left text-gray-600">
+            <tr><th class="px-4 py-2">ID</th><th class="px-4 py-2">Descrição</th><th class="px-4 py-2">Regra</th>
+                {% if situacao == 'todos' %}<th class="px-4 py-2">Situação</th>{% endif %}<th class="px-4 py-2">Ações</th></tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            {% for f in filtros %}
+            <tr data-testid="filtro-{{ f.seq_filtro_regra }}">
+                <td class="px-4 py-2 text-gray-500">{{ f.seq_filtro_regra }}</td>
+                <td class="px-4 py-2">{{ f.dsc_filtro }}</td>
+                <td class="px-4 py-2 font-mono text-xs">{{ rotulo(f.txt_filtro) }}</td>
+                {% if situacao == 'todos' %}<td class="px-4 py-2">{{ 'Ativo' if f.ind_status == 'A' else 'Inativo' }}</td>{% endif %}
+                <td class="px-4 py-2 whitespace-nowrap">
+                    {% if tem_permissao(request, 'filtro.alterar') %}
+                    <a href="{{ url_for('filtros_regra') }}?editar={{ f.seq_filtro_regra }}" data-testid="editar-filtro-{{ f.seq_filtro_regra }}" class="text-indigo-600">Editar</a>
+                    {% endif %}
+                    {% if f.ind_status == 'A' and tem_permissao(request, 'filtro.excluir') %}
+                    <form method="POST" action="{{ url_for('inativar_filtro_regra', seq=f.seq_filtro_regra) }}" class="inline"
+                        onsubmit="return confirm('Inativar Filtro\n\nAtenção: Esta ação pode ser desfeita.\n\nTem certeza que deseja inativar esse filtro?')">
+                        <button type="submit" data-testid="inativar-filtro-{{ f.seq_filtro_regra }}" class="text-red-600 ml-3">Inativar</button>
+                    </form>
+                    {% elif f.ind_status != 'A' and tem_permissao(request, 'filtro.reativar') %}
+                    <form method="POST" action="{{ url_for('reativar_filtro_regra', seq=f.seq_filtro_regra) }}" class="inline">
+                        <button type="submit" data-testid="reativar-filtro-{{ f.seq_filtro_regra }}" class="text-green-700 ml-3">Reativar</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="px-4 py-6 text-center text-gray-500" data-testid="filtros-vazio">Nenhum filtro encontrado.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if (editar and tem_permissao(request, 'filtro.alterar')) or (not editar and tem_permissao(request, 'filtro.incluir')) %}
+<div class="bg-white p-4 rounded-lg shadow-md" data-testid="form-filtro">
+    <h3 class="font-semibold mb-2">{{ 'Alterar filtro ' ~ editar.seq_filtro_regra if editar else 'Novo filtro' }}</h3>
+    {% if aviso_anos_fechados %}
+    <p class="text-sm text-amber-800 mb-2" data-testid="aviso-ano-fechado">{{ aviso_anos_fechados }}</p>
+    {% endif %}
+    <form method="POST" action="{{ url_for('edit_filtro_regra', seq=editar.seq_filtro_regra) if editar else url_for('add_filtro_regra') }}" class="space-y-3 text-sm">
+        {% if editar %}<input type="hidden" name="num_versao_regra" value="{{ editar.num_versao_regra }}">{% endif %}
+        <label class="block">Descrição
+            <input type="text" name="dsc_filtro" maxlength="255" required data-testid="dsc-filtro"
+                value="{{ editar.dsc_filtro if editar else '' }}" class="mt-1 w-full border rounded px-2 py-1"></label>
+        <label class="block">Regra
+            <textarea name="txt_filtro" maxlength="2000" required rows="3" data-testid="txt-filtro"
+                class="mt-1 w-full border rounded px-2 py-1 font-mono">{{ editar.txt_filtro if editar else '' }}</textarea></label>
+        {% if ativos %}<p class="text-xs text-gray-500">Filtros ativos para citar:
+            {% for seq, txt in ativos %}<code>&lt;F&gt;{{ seq }}&lt;/F&gt;</code> {{ descricoes.get(seq, '') }}{{ '; ' if not loop.last }}{% endfor %}</p>{% endif %}
+        <button type="submit" data-testid="salvar-filtro" class="px-4 py-2 rounded bg-blue-600 text-white">Salvar</button>
+        {% if editar %}<a href="{{ url_for('filtros_regra') }}" class="ml-2 text-gray-600">Cancelar</a>{% endif %}
+    </form>
+</div>
+{% endif %}
+{% endblock %}

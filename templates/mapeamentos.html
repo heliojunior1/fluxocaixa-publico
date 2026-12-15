@@ -1,0 +1,121 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div class="flex items-center">
+        <a href="{{ url_for('index') }}" class="text-gray-500 hover:text-gray-700">
+            <i data-lucide="arrow-left-circle" class="w-8 h-8"></i>
+        </a>
+        <div class="ml-4">
+            <h2 class="text-2xl font-bold text-gray-800">Mapeamentos</h2>
+            <p class="text-sm text-gray-500">Regras que classificam os lançamentos da
+                staging por qualificador.</p>
+        </div>
+    </div>
+    <div class="flex items-center gap-3">
+        {% if tem_permissao(request, 'termo_regra.consultar') %}
+        <a href="{{ url_for('termos_regra') }}" data-testid="ir-termos"
+            class="text-blue-600 hover:text-blue-800 font-semibold text-sm flex items-center gap-1">
+            <i data-lucide="book-open" class="w-4 h-4"></i> Termos
+        </a>
+        {% endif %}
+        {% if tem_permissao(request, 'execucao_mapeamento.consultar') %}
+        <a href="{{ url_for('execucoes_mapeamento') }}" data-testid="ir-execucoes-mapeamento"
+            class="text-blue-600 hover:text-blue-800 font-semibold text-sm flex items-center gap-1">
+            <i data-lucide="history" class="w-4 h-4"></i> Processamento
+        </a>
+        {% endif %}
+        {% if tem_permissao(request, 'mapeamento.incluir') %}
+        <a href="{{ url_for('mapeamento_novo') }}" data-testid="novo-mapeamento"
+            class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg inline-flex items-center">
+            <i data-lucide="plus" class="w-5 h-5 mr-2"></i><span>Novo Mapeamento</span>
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<form method="get" class="flex items-center gap-2 mb-3 text-sm">
+    <label for="filtro-situacao" class="text-gray-600">Situação</label>
+    <select id="filtro-situacao" name="situacao" data-testid="filtro-situacao"
+        class="border rounded px-2 py-1" onchange="this.form.submit()">
+        {% for valor, rotulo in [('ativos', 'Ativos'), ('inativos', 'Inativos'), ('todos', 'Todos')] %}
+        <option value="{{ valor }}" {% if situacao == valor %}selected{% endif %}>{{ rotulo }}</option>
+        {% endfor %}
+    </select>
+</form>
+
+{% if inativar %}
+{# prévia do impacto antes de inativar #}
+<div class="bg-amber-50 border border-amber-300 rounded-xl p-4 mb-4 text-sm text-amber-900"
+    data-testid="faixa-inativar">
+    <p class="font-semibold mb-1">Inativar o mapeamento "{{ inativar.dsc }}"</p>
+    <p data-testid="previa-inativar">
+        {% if inativar.lancamentos_automaticos == 0 %}Nenhum lançamento automático de {{ inativar.ano_exercicio }} será removido.
+        {% elif inativar.lancamentos_automaticos == 1 %}1 lançamento automático de {{ inativar.ano_exercicio }} será removido na próxima execução.
+        {% else %}{{ inativar.lancamentos_automaticos }} lançamentos automáticos de {{ inativar.ano_exercicio }} serão removidos na próxima execução.{% endif %}
+    </p>
+    <p class="mt-1 text-xs">A remoção é feita pela etapa de limpeza da rotina e fica registrada nas execuções como "Limpeza de item inativo". Reativar o mapeamento não reativa os itens.</p>
+    <form method="post" class="mt-3 flex items-center gap-3"
+        action="{{ url_for('mapeamento_inativar', seq_mapeamento=inativar.seq) }}">
+        <label class="flex items-center gap-2">
+            <input type="checkbox" name="confirmado" value="true" required data-testid="confirmar-inativacao">
+            Confirmo a inativação e a remoção dos lançamentos automáticos informados.</label>
+        <button type="submit" data-testid="inativar-confirmado" class="px-3 py-1 rounded bg-red-600 text-white">Inativar</button>
+        <a href="{{ url_for('mapeamentos') }}" class="px-3 py-1 border rounded bg-white">Voltar</a>
+    </form>
+</div>
+{% endif %}
+
+<div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+    <table class="min-w-full text-sm" data-testid="tabela-mapeamentos">
+        <thead class="bg-gray-50 text-gray-600 text-xs uppercase">
+            <tr>
+                <th class="px-4 py-3 text-left">Descrição</th>
+                <th class="px-4 py-3 text-left">Ano</th>
+                <th class="px-4 py-3 text-left">Origem</th>
+                <th class="px-4 py-3 text-left">Itens</th>
+                <th class="px-4 py-3 text-right">Ações</th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+            {% for m in mapeamentos %}
+            <tr data-testid="mapeamento-linha-{{ m.seq_mapeamento }}">
+                <td class="px-4 py-3 font-medium text-gray-800">{{ m.dsc_mapeamento }}
+                    {% if not m.ativo %}<span class="ml-2 text-xs px-2 py-0.5 rounded bg-gray-200 text-gray-600"
+                        data-testid="mapeamento-inativo-{{ m.seq_mapeamento }}">Inativo</span>{% endif %}</td>
+                <td class="px-4 py-3 text-gray-600">{{ m.num_ano_exercicio }}</td>
+                <td class="px-4 py-3 text-gray-600">{{ m.origem }}</td>
+                <td class="px-4 py-3 text-gray-600">{{ m.qtd_itens }}</td>
+                <td class="px-4 py-3 text-right">
+                    {% if tem_permissao(request, 'mapeamento.alterar') %}
+                    <a href="{{ url_for('mapeamento_editar', seq_mapeamento=m.seq_mapeamento) }}"
+                        data-testid="editar-{{ m.seq_mapeamento }}"
+                        class="text-blue-600 hover:text-blue-800 mr-3 inline-block">
+                        <i data-lucide="pencil" class="w-4 h-4"></i>
+                    </a>
+                    {% endif %}
+                    {% if m.ativo and tem_permissao(request, 'mapeamento.excluir') %}
+                    <a href="{{ url_for('mapeamentos') }}?inativar={{ m.seq_mapeamento }}"
+                        data-testid="inativar-{{ m.seq_mapeamento }}" title="Inativar"
+                        class="text-red-600 hover:text-red-800 inline-block">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </a>
+                    {% endif %}
+                    {% if not m.ativo and tem_permissao(request, 'mapeamento.reativar') %}
+                    <form method="post" class="inline"
+                        action="{{ url_for('mapeamento_reativar', seq_mapeamento=m.seq_mapeamento) }}">
+                        <button type="submit" data-testid="reativar-{{ m.seq_mapeamento }}"
+                            class="text-green-700 hover:text-green-900 text-xs font-semibold">Reativar</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="px-4 py-8 text-center text-gray-400"
+                    data-testid="mapeamentos-vazio">
+                Nenhum mapeamento cadastrado.
+            </td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

@@ -1,0 +1,103 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R42, R43, R45, R46: detalhe do lote, recusa e edição do pendente #}
+{% set tipos = {'O': 'Obrigatória', 'D': 'Discricionária', 'M': 'Misto'} %}
+{% set lote = d.lote %}
+<div class="space-y-4" data-testid="tela-lote-documento">
+    <h2 class="text-2xl font-semibold text-gray-800">Lote de documentos {{ lote.seq_lote_documento }}</h2>
+    {% include '_abas_programacao.html' %}
+    {% if limpar_selecao %}<span hidden data-limpar-selecao="{{ limpar_selecao }}" data-usuario="{{ usuario }}" data-modo="{{ limpar_modo }}"></span>{% endif %}
+    <div class="bg-white p-4 rounded-lg shadow border grid grid-cols-2 md:grid-cols-4 gap-2 text-sm" data-testid="cabecalho-lote">
+        <div><span class="text-gray-500">Situação</span><br><b data-testid="situacao-lote">{{ d.nome_situacao }}</b></div>
+        <div><span class="text-gray-500">Registro</span><br>{{ lote.dat_inclusao.strftime('%d/%m/%Y') }} — {{ d.registrou }}</div>
+        <div><span class="text-gray-500">Documentos</span><br><span data-testid="quantidade-lote">{{ d.quantidade }}</span></div>
+        <div><span class="text-gray-500">Valor</span><br><b data-testid="valor-lote">{{ d.total | reais }}</b> ({{ tipos.get(d.tipo, d.tipo) }})</div>
+        <div class="col-span-2 md:col-span-4"><span class="text-gray-500">Finalidade</span><br><span data-testid="finalidade-lote">{{ lote.dsc_finalidade }}</span></div>
+        {% if lote.dsc_justificativa_encerramento %}
+        <div class="col-span-2 md:col-span-4"><span class="text-gray-500">Justificativa ({{ d.encerrou }})</span><br><span data-testid="justificativa-lote">{{ lote.dsc_justificativa_encerramento }}</span></div>
+        {% endif %}
+    </div>
+    {# desembolso R56: retrato da trava no registro e na aprovação #}
+    <div class="bg-white p-4 rounded-lg shadow border text-sm overflow-x-auto" data-testid="trava-lote">
+        <table class="min-w-full"><thead class="text-left text-xs text-gray-600"><tr><th class="p-1">Trava</th><th class="p-1">Posição</th><th class="p-1 text-right">Caixa</th><th class="p-1 text-right">(−) Em aberto</th><th class="p-1 text-right">(−) Lotes pendentes</th><th class="p-1 text-right">(−) Obrigatórias fora</th><th class="p-1 text-right">Teto</th><th class="p-1 text-right">Limite</th></tr></thead>
+        <tbody>{% for rotulo, m in (('No registro', 'registro'), ('Na aprovação', 'aprovacao')) %}
+            {% set limite = lote['val_limite_' ~ m] %}
+            <tr data-testid="trava-{{ m }}"><td class="p-1">{{ rotulo }}</td>
+            {% if limite is not none %}
+            <td class="p-1">{{ lote['dat_referencia_caixa_' ~ m].strftime('%d/%m/%Y') }} <span class="text-xs text-gray-500">({{ lote['cod_tipo_posicao_' ~ m] }})</span></td>
+            <td class="p-1 text-right">{{ lote['val_caixa_' ~ m] | reais }}</td><td class="p-1 text-right">{{ lote['val_liberado_aberto_' ~ m] | reais }}</td>
+            <td class="p-1 text-right">{{ lote['val_lotes_pendentes_' ~ m] | reais }}</td><td class="p-1 text-right">{% if d.tipo in ('D', 'M') %}{{ lote['val_obrigatorias_fora_' ~ m] | reais }}{% else %}<span class="text-gray-400" title="lote só de obrigatórias">não desconta</span>{% endif %}</td>
+            <td class="p-1 text-right">{{ (lote['val_teto_' ~ m] | reais) if lote['val_teto_' ~ m] is not none else '—' }}</td><td class="p-1 text-right font-semibold">{{ limite | reais }}</td>
+            {% else %}<td class="p-1 text-gray-400" colspan="7">—</td>{% endif %}</tr>
+        {% endfor %}</tbody></table>
+    </div>
+    {% if sem_rubrica %}
+    <p class="bg-amber-50 border border-amber-300 text-amber-900 p-3 rounded text-sm" data-testid="aviso-sem-rubrica">
+        {{ sem_rubrica | length }} documento(s) com natureza sem rubrica válida (sem correspondência, ou rubrica fora do
+        plano ou que não é folha ativa de despesa): a aprovação será recusada até isso ser acertado{% if tem_permissao(request, 'natureza_rubrica.consultar') %}
+        (<a class="underline" href="/programacao-financeira/rubricas-natureza">Natureza → rubrica</a>){% endif %}.</p>
+    {% endif %}
+    {% set editavel = lote.cod_situacao == 'P' and tem_permissao(request, 'lote_documento.alterar') %}
+    {% set anulavel = lote.cod_situacao == 'L' and tem_permissao(request, 'lote_documento.anular') %}
+    {% set grupos = d.grupos %}{% set seq_lote = lote.seq_lote_documento %}
+    {% include '_lote_grupos.html' %}
+    {% if lote.cod_situacao in ('L', 'A') %}{# desembolso R70–R73: arquivo de remessa #}
+    <div class="bg-white p-4 rounded-lg shadow border text-sm space-y-2" data-testid="remessa-lote">
+        <h3 class="font-semibold text-gray-800">Arquivo de remessa</h3>
+        {% if remessa %}
+        <p>Versão {{ remessa.versao }} · modo {{ remessa.nome_modo }} · conteúdo <code class="text-xs" title="{{ remessa.hash }}" data-testid="remessa-hash">{{ remessa.hash[:12] }}</code>
+            {% if remessa.truncadas %}<span class="text-amber-700" data-testid="remessa-truncadas">· {{ remessa.truncadas }} linha(s) cortada(s) pelo tamanho do layout</span>{% endif %}</p>
+        {% if remessa.expirados %}<p class="bg-amber-50 border border-amber-300 text-amber-900 p-2 rounded" data-testid="aviso-remessa-expirada">Remessa expirada: {{ remessa.expirados | join(', ') }}. {{ orientacao_expirada }}</p>{% endif %}
+        {% if remessa.aviso %}<p class="bg-amber-50 border border-amber-300 text-amber-900 p-2 rounded" data-testid="aviso-outro-modo">{{ remessa.aviso }}</p>{% endif %}
+        <table class="min-w-full"><thead class="text-left text-xs text-gray-600"><tr><th class="p-1">Ordem</th><th class="p-1">Documentos</th><th class="p-1 text-right">Valor</th><th class="p-1">Situação</th></tr></thead>
+        <tbody>{% for x in remessa.linhas %}<tr class="border-t" data-testid="remessa-linha-{{ x.ordem }}"><td class="p-1">{{ x.ordem }}</td><td class="p-1">{{ x.documentos }}{% if x.truncada %} <span class="text-amber-700">(cortada)</span>{% endif %}</td><td class="p-1 text-right">{{ x.valor | reais }}</td><td class="p-1">{{ x.situacao }}</td></tr>{% endfor %}</tbody></table>
+        {% if lote.cod_situacao == 'L' and tem_permissao(request, 'remessa_lote.exportar') %}
+        {% if remessa.baixado %}<p class="text-amber-800" data-testid="aviso-ja-baixado">O arquivo já foi baixado no modo {{ remessa.nome_modo }}. Se baixar no outro modo, carregue no sistema contábil só o arquivo novo: os dois juntos liberariam os documentos duas vezes.</p>{% endif %}
+        <form method="post" action="/programacao-financeira/lotes/{{ lote.seq_lote_documento }}/remessa" class="flex items-end gap-2" data-testid="form-remessa">
+            <div><label for="f-modo-remessa" class="block text-xs text-gray-600">Modo da remessa</label>
+                <select id="f-modo-remessa" name="modo" class="border rounded px-2 py-1" data-testid="modo-remessa">
+                    {% for valor, nome in (('I', 'Individual'), ('A', 'Agrupado')) %}<option value="{{ valor }}" {{ 'selected' if (remessa.modo if remessa.baixado else remessa.modo_padrao) == valor }}>{{ nome }}</option>{% endfor %}
+                </select></div>
+            <button type="submit" class="px-3 py-2 border rounded" data-testid="baixar-remessa">Arquivo de remessa</button>
+        </form>
+        {% endif %}
+        {% else %}<p class="text-gray-500" data-testid="sem-remessa">Este lote foi aprovado sem layout de remessa ativo e não tem arquivo de remessa.</p>{% endif %}
+    </div>
+    {% endif %}
+    {% if lote.cod_situacao == 'L' %}{# desembolso R67 #}
+    <a class="inline-block px-3 py-2 border rounded text-sm" href="/programacao-financeira/relatorio-liberacoes?lotes={{ lote.seq_lote_documento }}" data-testid="relatorio-lote">Relatório</a>
+    {% endif %}
+    {% if lote.cod_situacao == 'P' and tem_permissao(request, 'lote_documento.aprovar') %}
+    <form method="post" action="/programacao-financeira/lotes/{{ lote.seq_lote_documento }}/aprovar" data-testid="form-aprovar-lote"
+          onsubmit="return confirm('Aprovar o lote e gerar as liberações?');">
+        <button type="submit" class="px-3 py-2 bg-green-700 text-white rounded" data-testid="aprovar-lote">Aprovar lote</button>
+    </form>
+    {% endif %}
+    {% if lote.cod_situacao == 'L' and tem_permissao(request, 'lote_documento.anular') %}
+    <form method="post" action="/programacao-financeira/lotes/{{ lote.seq_lote_documento }}/anular" class="flex flex-col gap-2 text-sm" data-testid="form-anular-lote">
+        <label for="justificativa-anulacao" class="font-semibold text-gray-700">Justificativa da anulação</label>
+        <textarea id="justificativa-anulacao" name="justificativa" rows="2" maxlength="500" class="border rounded px-2 py-1 w-96" data-testid="justificativa-anulacao"></textarea>
+        <button type="submit" class="px-3 py-2 bg-red-600 text-white rounded w-fit" data-testid="anular-lote">Anular o lote inteiro</button>
+    </form>
+    {% endif %}
+    {% if lote.cod_pessoa_aprovacao %}
+    <p class="text-sm text-gray-600" data-testid="aprovacao-lote">Aprovado em {{ lote.dat_aprovacao.strftime('%d/%m/%Y %H:%M') }} — {{ d.aprovou }}</p>
+    {% endif %}
+    {% if lote.cod_situacao == 'P' %}
+    <div class="flex flex-wrap gap-4 items-start">
+        {% if tem_permissao(request, 'lote_documento.alterar') %}
+        <a href="/programacao-financeira/fila?lote={{ lote.seq_lote_documento }}" class="px-3 py-2 border rounded text-sm" data-testid="incluir-documentos">Incluir documentos</a>
+        {% endif %}
+        {% if tem_permissao(request, 'lote_documento.aprovar') %}
+        <form method="post" action="/programacao-financeira/lotes/{{ lote.seq_lote_documento }}/recusar" class="flex flex-col gap-2 text-sm" data-testid="form-recusar-lote">
+            <label for="justificativa" class="font-semibold text-gray-700">Justificativa da recusa</label>
+            <textarea id="justificativa" name="justificativa" rows="2" maxlength="500" class="border rounded px-2 py-1 w-96" data-testid="justificativa-recusa"></textarea>
+            <button type="submit" class="px-3 py-2 bg-red-600 text-white rounded w-fit" data-testid="recusar-lote">Recusar lote</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endif %}
+    <a href="/programacao-financeira/lotes" class="text-sm text-primary-600">Voltar aos lotes</a>
+</div>
+{% endblock %}
+{% block scripts %}{% if limpar_selecao %}<script src="{{ url_for('static', path='js/selecao_fila.js') }}"></script>{% endif %}{% endblock %}

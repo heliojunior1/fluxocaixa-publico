@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block content %}
+{# desembolso R36: documentos pagáveis por outra conta, fora da fila principal #}
+<div class="space-y-4" data-testid="tela-outra-conta">
+    <h2 class="text-2xl font-semibold text-gray-800">Programação financeira — documentos de outra conta</h2>
+    {% include '_abas_programacao.html' %}
+    {% if not posicao %}
+    <p class="bg-white p-4 rounded border text-gray-600" data-testid="sem-posicao">{{ mensagem_sem_posicao }}</p>
+    {% else %}
+    <p class="text-sm text-gray-500">Posição de <b>{{ posicao.strftime('%d/%m/%Y') }}</b>. Documentos cuja conta pagadora não é a conta única: ficam fora da fila principal.</p>
+    <div class="bg-white rounded-lg shadow border overflow-x-auto">
+        <table class="min-w-full text-sm" data-testid="lista-outra-conta">
+            <thead class="bg-gray-50 text-left text-xs text-gray-600"><tr><th class="p-2">Órgão</th><th class="p-2">Banco</th><th class="p-2">Agência</th><th class="p-2">Conta</th><th class="p-2 text-right">Documentos</th><th class="p-2 text-right">Valor</th></tr></thead>
+            <tbody>
+            {% for orgao, banco, agencia, conta, qtd, valor in linhas %}
+            <tr class="border-t" data-testid="outra-conta-{{ orgao }}-{{ conta }}"><td class="p-2">{{ orgao }}</td><td class="p-2">{{ banco or '' }}</td><td class="p-2">{{ agencia or '' }}</td><td class="p-2">{{ conta or '' }}</td>
+                <td class="p-2 text-right">{{ qtd }}</td><td class="p-2 text-right">{{ "{:,.2f}".format(valor).replace(",", "X").replace(".", ",").replace("X", ".") }}</td></tr>
+            {% else %}
+            <tr><td colspan="6" class="p-4 text-gray-500" data-testid="outra-conta-vazia">Nenhum documento de outra conta nesta posição.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

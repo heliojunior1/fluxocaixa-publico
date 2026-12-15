@@ -1,0 +1,15 @@
+{# previsao R50: qual versão o DFC projetado lê. Espera `simulador`. #}
+{% set faixa = faixa_versao_dfc(simulador.seq_simulador_cenario, request) if simulador else None %}
+{% if faixa %}
+{% if faixa.estado == 'PUBLICADA' %}
+<div class="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-800"
+     data-testid="faixa-versao-dfc" data-estado="PUBLICADA" role="status">{{ faixa.texto }}</div>
+{% elif faixa.estado == 'AO_VIVO' %}
+<div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800"
+     data-testid="faixa-versao-dfc" data-estado="AO_VIVO" role="status">
+    <span class="font-semibold">{{ faixa.titulo }}</span>. {{ faixa.texto }}</div>
+{% else %}
+<div class="mb-4 rounded-lg border border-gray-300 bg-gray-100 px-4 py-2.5 text-sm text-gray-700"
+     data-testid="faixa-versao-dfc" data-estado="INATIVO" role="status">{{ faixa.texto }}</div>
+{% endif %}
+{% endif %}

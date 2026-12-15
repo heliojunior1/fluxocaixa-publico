@@ -1,0 +1,36 @@
+{# desembolso R37: barra comum da programação financeira por documento #}
+<div class="flex gap-2 border-b mb-4" data-testid="abas-programacao">
+    {% set _q = ('?posicao=' ~ posicao_abas.isoformat()) if posicao_abas is defined and posicao_abas else '' %}
+    {% if tem_permissao(request, 'documento_pagar.consultar') %}{# revisão M1 da 49a: quem só consulta repasses não vê a fila #}
+    <a href="/programacao-financeira/analise" data-testid="aba-analise"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'analise' else 'text-gray-600' }}">Análise</a>
+    <a href="/programacao-financeira/fila{{ _q }}" data-testid="aba-fila"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'fila' else 'text-gray-600' }}">Fila</a>
+    <a href="/programacao-financeira/fila/outra-conta{{ _q }}" data-testid="aba-outra-conta"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'outra' else 'text-gray-600' }}">Outra conta</a>
+    {% endif %}
+    {% if tem_permissao(request, 'lote_documento.consultar') %}
+    <a href="/programacao-financeira/lotes" data-testid="aba-lotes"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'lotes' else 'text-gray-600' }}">Lotes</a>
+    {% endif %}
+    {% if tem_permissao(request, 'lote_documento.consultar') %}
+    <a href="/programacao-financeira/devolucoes" data-testid="aba-devolucoes"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'devolucoes' else 'text-gray-600' }}">Devoluções do mês</a>
+    {% endif %}
+    {% if tem_permissao(request, 'natureza_rubrica.consultar') %}
+    <a href="/programacao-financeira/rubricas-natureza" data-testid="aba-rubricas"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'rubricas' else 'text-gray-600' }}">Rubricas</a>
+    {% endif %}
+    {% if tem_permissao(request, 'repasse.consultar') %}
+    <a href="/programacao-financeira/repasses" data-testid="aba-repasses"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'repasses' else 'text-gray-600' }}">Repasses</a>
+    {% endif %}
+    {% if tem_permissao(request, 'layout_remessa.consultar') %}
+    <a href="/programacao-financeira/layout-remessa" data-testid="aba-layout-remessa"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'layout-remessa' else 'text-gray-600' }}">Layout da remessa</a>
+    {% endif %}
+    {% if tem_permissao(request, 'regra_obrigacao.consultar') %}
+    <a href="/programacao-financeira/regras-obrigacao" data-testid="aba-regras"
+       class="px-3 py-2 text-sm {{ 'border-b-2 border-primary-600 font-semibold' if aba == 'regras' else 'text-gray-600' }}">Regras</a>
+    {% endif %}
+</div>
